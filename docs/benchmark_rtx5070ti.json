@@ -1,0 +1,720 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5070 Ti Laptop GPU (12 GB GDDR7, sm_120)",
+  "prompt": "User: Please describe the history and development of artificial intelligence in brief.\nAssistant:",
+  "max_tokens": 64,
+  "cuda_graph": true,
+  "prefix_cache": "vram:0G,ram:0G",
+  "models": {
+    "2.9b_w8a16": {
+      "label": "RWKV-7 2.9B W8A16",
+      "batches": [
+        1,
+        8,
+        16,
+        32,
+        64,
+        128
+      ],
+      "backends": {
+        "lightning_cuda": {
+          "non_streaming": {
+            "1": {
+              "status": 200,
+              "wall_time": 0.4367772999976296,
+              "gen_tokens": 64,
+              "prompt_tokens": 18,
+              "prefill_speed": 1491.8074905311664,
+              "decode_speed": 152.13753232922562,
+              "e2e_throughput": 146.52776140231492
+            },
+            "8": {
+              "status": 200,
+              "wall_time": 0.7942751999944448,
+              "gen_tokens": 512,
+              "prompt_tokens": 144,
+              "prefill_speed": 3428.089863566785,
+              "decode_speed": 687.0164886640938,
+              "e2e_throughput": 644.6128495558982
+            },
+            "16": {
+              "status": 200,
+              "wall_time": 0.7738237000012305,
+              "gen_tokens": 1024,
+              "prompt_tokens": 288,
+              "prefill_speed": 4619.434023093962,
+              "decode_speed": 1457.2898791502519,
+              "e2e_throughput": 1323.2988340863321
+            },
+            "32": {
+              "status": 200,
+              "wall_time": 1.0816497999985586,
+              "gen_tokens": 2048,
+              "prompt_tokens": 576,
+              "prefill_speed": 5502.720311820817,
+              "decode_speed": 2123.4799440015113,
+              "e2e_throughput": 1893.4039464554323
+            },
+            "64": {
+              "status": 200,
+              "wall_time": 1.3259315000032075,
+              "gen_tokens": 4096,
+              "prompt_tokens": 1152,
+              "prefill_speed": 7160.407422209819,
+              "decode_speed": 3573.8061646411315,
+              "e2e_throughput": 3089.149024659337
+            },
+            "128": {
+              "status": 200,
+              "wall_time": 2.3681784000000334,
+              "gen_tokens": 8192,
+              "prompt_tokens": 2304,
+              "prefill_speed": 7059.260407660033,
+              "decode_speed": 4086.0787963784533,
+              "e2e_throughput": 3459.1988508973327
+            }
+          },
+          "streaming": {
+            "1": {
+              "status": 200,
+              "ttft_ms": 15.721499999926891,
+              "wall_time": 0.43590319999930216,
+              "gen_tokens": 64,
+              "prefill_speed": 1523.964339234462,
+              "decode_speed": 152.2504882126007,
+              "throughput": 146.82158791241372
+            },
+            "8": {
+              "status": 200,
+              "ttft_ms": 49.67860000033397,
+              "wall_time": 0.7903940999967745,
+              "gen_tokens": 512,
+              "prefill_speed": 3427.91033157891,
+              "decode_speed": 689.5618252108922,
+              "throughput": 647.7781147431256
+            },
+            "16": {
+              "status": 200,
+              "ttft_ms": 71.07600000017555,
+              "wall_time": 0.7602631000045221,
+              "gen_tokens": 1024,
+              "prefill_speed": 4734.000147937504,
+              "decode_speed": 1480.975181661709,
+              "throughput": 1346.9021447889672
+            },
+            "32": {
+              "status": 200,
+              "ttft_ms": 121.60639999638079,
+              "wall_time": 1.0998800999950618,
+              "gen_tokens": 2048,
+              "prefill_speed": 5441.374854046456,
+              "decode_speed": 2085.0305597472225,
+              "throughput": 1862.0211421310332
+            },
+            "64": {
+              "status": 200,
+              "ttft_ms": 199.49999999516876,
+              "wall_time": 1.3286290999967605,
+              "gen_tokens": 4096,
+              "prefill_speed": 7276.815887714688,
+              "decode_speed": 3604.024364823701,
+              "throughput": 3082.876929317585
+            },
+            "128": {
+              "status": 200,
+              "ttft_ms": 375.9862000006251,
+              "wall_time": 2.353998300000967,
+              "gen_tokens": 8192,
+              "prefill_speed": 7072.224788700402,
+              "decode_speed": 4110.12918559486,
+              "throughput": 3480.036497900884
+            }
+          },
+          "vram_mib": 5482
+        },
+        "infer4cuda": {
+          "non_streaming": {
+            "1": {
+              "status": 200,
+              "wall_time": 0.33253229999536416,
+              "gen_tokens": 64,
+              "prompt_tokens": 18,
+              "prefill_speed": 1579.5154397634237,
+              "decode_speed": 201.72824368771836,
+              "e2e_throughput": 192.46250665241308
+            },
+            "8": {
+              "status": 200,
+              "wall_time": 0.5134480999986408,
+              "gen_tokens": 512,
+              "prompt_tokens": 144,
+              "prefill_speed": 3575.791888912065,
+              "decode_speed": 1098.4027250685108,
+              "e2e_throughput": 997.179656524886
+            },
+            "16": {
+              "status": 200,
+              "wall_time": 0.6099317999978666,
+              "gen_tokens": 1024,
+              "prompt_tokens": 288,
+              "prefill_speed": 4223.164939519293,
+              "decode_speed": 1922.6587967836024,
+              "e2e_throughput": 1678.87622846289
+            },
+            "32": {
+              "status": 200,
+              "wall_time": 0.698286899998493,
+              "gen_tokens": 2048,
+              "prompt_tokens": 576,
+              "prefill_speed": 5622.090129132383,
+              "decode_speed": 3513.1115567304046,
+              "e2e_throughput": 2932.8919101939614
+            },
+            "64": {
+              "status": 200,
+              "wall_time": 1.1725363000005018,
+              "gen_tokens": 4096,
+              "prompt_tokens": 1152,
+              "prefill_speed": 7441.865272522787,
+              "decode_speed": 4105.10059751463,
+              "e2e_throughput": 3493.2820416717564
+            },
+            "128": {
+              "status": 200,
+              "wall_time": 2.155058200005442,
+              "gen_tokens": 8192,
+              "prompt_tokens": 2304,
+              "prefill_speed": 7839.1797713776705,
+              "decode_speed": 4503.174320120724,
+              "e2e_throughput": 3801.2894500850666
+            }
+          },
+          "streaming": {
+            "1": {
+              "status": 200,
+              "ttft_ms": 15.155499997490551,
+              "wall_time": 0.33225900000252295,
+              "gen_tokens": 64,
+              "prefill_speed": 1593.1459321673865,
+              "decode_speed": 201.63157752135564,
+              "throughput": 192.62081689138301
+            },
+            "8": {
+              "status": 200,
+              "ttft_ms": 48.35050000110641,
+              "wall_time": 0.5422074000016437,
+              "gen_tokens": 512,
+              "prefill_speed": 3507.9086287244127,
+              "decode_speed": 1032.9932391399525,
+              "throughput": 944.288108200751
+            },
+            "16": {
+              "status": 200,
+              "ttft_ms": 77.28109999879962,
+              "wall_time": 0.5910252000030596,
+              "gen_tokens": 1024,
+              "prefill_speed": 4317.19382401439,
+              "decode_speed": 1981.2612159410266,
+              "throughput": 1732.5826377533463
+            },
+            "32": {
+              "status": 200,
+              "ttft_ms": 117.478400003165,
+              "wall_time": 0.7239398000019719,
+              "gen_tokens": 2048,
+              "prefill_speed": 5650.316064554861,
+              "decode_speed": 3353.8291377989813,
+              "throughput": 2828.96450781463
+            },
+            "64": {
+              "status": 200,
+              "ttft_ms": 181.48829999699956,
+              "wall_time": 1.1738031999993837,
+              "gen_tokens": 4096,
+              "prefill_speed": 7537.057197889624,
+              "decode_speed": 4094.915256948435,
+              "throughput": 3489.5117000892064
+            },
+            "128": {
+              "status": 200,
+              "ttft_ms": 358.15150000416907,
+              "wall_time": 2.1611785999994026,
+              "gen_tokens": 8192,
+              "prefill_speed": 7495.793376373415,
+              "decode_speed": 4505.890990440163,
+              "throughput": 3790.5243000288197
+            }
+          },
+          "vram_mib": 5376
+        }
+      }
+    },
+    "2.9b_fp16": {
+      "label": "RWKV-7 2.9B BF16/FP16",
+      "batches": [
+        1,
+        8,
+        16,
+        32,
+        64,
+        128
+      ],
+      "backends": {
+        "lightning_cuda": {
+          "non_streaming": {
+            "1": {
+              "status": 200,
+              "wall_time": 0.6150389000031282,
+              "gen_tokens": 64,
+              "prompt_tokens": 18,
+              "prefill_speed": 1162.8733307922398,
+              "decode_speed": 107.45407219872692,
+              "e2e_throughput": 104.05845874086091
+            },
+            "8": {
+              "status": 200,
+              "wall_time": 0.9543532000025152,
+              "gen_tokens": 512,
+              "prompt_tokens": 144,
+              "prefill_speed": 4985.493598487734,
+              "decode_speed": 557.4362375144353,
+              "e2e_throughput": 536.4890063748418
+            },
+            "16": {
+              "status": 200,
+              "wall_time": 1.018600700001116,
+              "gen_tokens": 1024,
+              "prompt_tokens": 288,
+              "prefill_speed": 6733.3140062283155,
+              "decode_speed": 1058.6042922682395,
+              "e2e_throughput": 1005.300703208704
+            },
+            "32": {
+              "status": 200,
+              "wall_time": 1.1018133999968995,
+              "gen_tokens": 2048,
+              "prompt_tokens": 576,
+              "prefill_speed": 7782.521753229206,
+              "decode_speed": 2016.5473066933123,
+              "e2e_throughput": 1858.753941462105
+            },
+            "64": {
+              "status": 200,
+              "wall_time": 1.30626669999765,
+              "gen_tokens": 4096,
+              "prompt_tokens": 1152,
+              "prefill_speed": 7599.120032454575,
+              "decode_speed": 3609.6454025710796,
+              "e2e_throughput": 3135.653691552704
+            },
+            "128": {
+              "status": 200,
+              "wall_time": 2.1309890000047744,
+              "gen_tokens": 8192,
+              "prompt_tokens": 2304,
+              "prefill_speed": 8060.216534358772,
+              "decode_speed": 4530.045393355255,
+              "e2e_throughput": 3844.224442257396
+            }
+          },
+          "streaming": {
+            "1": {
+              "status": 200,
+              "ttft_ms": 32.98260000156006,
+              "wall_time": 0.6422996000037529,
+              "gen_tokens": 64,
+              "prefill_speed": 1144.3175099650982,
+              "decode_speed": 105.00749573037882,
+              "throughput": 99.6419739318319
+            },
+            "8": {
+              "status": 200,
+              "ttft_ms": 48.419400001876056,
+              "wall_time": 0.980796999996528,
+              "gen_tokens": 512,
+              "prefill_speed": 5138.581109291197,
+              "decode_speed": 548.2577076788417,
+              "throughput": 522.0244352315642
+            },
+            "16": {
+              "status": 200,
+              "ttft_ms": 54.5884000021033,
+              "wall_time": 1.0217040999996243,
+              "gen_tokens": 1024,
+              "prefill_speed": 6483.755715498202,
+              "decode_speed": 1055.6222191983045,
+              "throughput": 1002.2471281072245
+            },
+            "32": {
+              "status": 200,
+              "ttft_ms": 89.72409999842057,
+              "wall_time": 1.1141589999970165,
+              "gen_tokens": 2048,
+              "prefill_speed": 7845.401995129312,
+              "decode_speed": 1991.1735012141492,
+              "throughput": 1838.1577494823307
+            },
+            "64": {
+              "status": 200,
+              "ttft_ms": 169.7243000016897,
+              "wall_time": 1.3176342000006116,
+              "gen_tokens": 4096,
+              "prefill_speed": 8279.19872879803,
+              "decode_speed": 3541.145980890088,
+              "throughput": 3108.601765192569
+            },
+            "128": {
+              "status": 200,
+              "ttft_ms": 329.56710000144085,
+              "wall_time": 2.1376509000037913,
+              "gen_tokens": 8192,
+              "prefill_speed": 8341.30113436627,
+              "decode_speed": 4493.875120301124,
+              "throughput": 3832.2440768908855
+            }
+          },
+          "vram_mib": 7894
+        },
+        "infer4cuda": {
+          "non_streaming": {
+            "1": {
+              "status": 200,
+              "wall_time": 0.5313850000020466,
+              "gen_tokens": 64,
+              "prompt_tokens": 18,
+              "prefill_speed": 1207.9564061954743,
+              "decode_speed": 128.4220719817753,
+              "e2e_throughput": 120.43998230991373
+            },
+            "8": {
+              "status": 200,
+              "wall_time": 0.7171662999971886,
+              "gen_tokens": 512,
+              "prompt_tokens": 144,
+              "prefill_speed": 5135.905328145118,
+              "decode_speed": 749.8691390477072,
+              "e2e_throughput": 713.9208855770372
+            },
+            "16": {
+              "status": 200,
+              "wall_time": 0.8855633000057423,
+              "gen_tokens": 1024,
+              "prompt_tokens": 288,
+              "prefill_speed": 6496.0696523023835,
+              "decode_speed": 1229.4114108828603,
+              "e2e_throughput": 1156.3261485580533
+            },
+            "32": {
+              "status": 200,
+              "wall_time": 0.9982345999960671,
+              "gen_tokens": 2048,
+              "prompt_tokens": 576,
+              "prefill_speed": 7906.668368796663,
+              "decode_speed": 2277.9935148372124,
+              "e2e_throughput": 2051.621933369239
+            },
+            "64": {
+              "status": 200,
+              "wall_time": 1.1970339000035892,
+              "gen_tokens": 4096,
+              "prompt_tokens": 1152,
+              "prefill_speed": 7971.397077292798,
+              "decode_speed": 3969.1387831275556,
+              "e2e_throughput": 3421.791145587204
+            },
+            "128": {
+              "status": 200,
+              "wall_time": 2.0088465000008,
+              "gen_tokens": 8192,
+              "prompt_tokens": 2304,
+              "prefill_speed": 8023.340119277538,
+              "decode_speed": 4860.832848407107,
+              "e2e_throughput": 4077.9621539011255
+            }
+          },
+          "streaming": {
+            "1": {
+              "status": 200,
+              "ttft_ms": 19.33419999841135,
+              "wall_time": 0.5410101000015857,
+              "gen_tokens": 64,
+              "prefill_speed": 1199.4882183601665,
+              "decode_speed": 122.59935144943084,
+              "throughput": 118.2972369643606
+            },
+            "8": {
+              "status": 200,
+              "ttft_ms": 35.69430000061402,
+              "wall_time": 0.7256620999978622,
+              "gen_tokens": 512,
+              "prefill_speed": 5091.235649963407,
+              "decode_speed": 740.6748386826115,
+              "throughput": 705.5625476396085
+            },
+            "16": {
+              "status": 200,
+              "ttft_ms": 54.301999996823724,
+              "wall_time": 0.8951042999979109,
+              "gen_tokens": 1024,
+              "prefill_speed": 6556.675401311791,
+              "decode_speed": 1214.08187962639,
+              "throughput": 1144.0007605844257
+            },
+            "32": {
+              "status": 200,
+              "ttft_ms": 88.66169999964768,
+              "wall_time": 0.9850342999998247,
+              "gen_tokens": 2048,
+              "prefill_speed": 7882.884424049914,
+              "decode_speed": 2274.6469604641256,
+              "throughput": 2079.1154176056248
+            },
+            "64": {
+              "status": 200,
+              "ttft_ms": 168.81789999752073,
+              "wall_time": 1.2023411999980453,
+              "gen_tokens": 4096,
+              "prefill_speed": 8366.329011698335,
+              "decode_speed": 3928.644837174648,
+              "throughput": 3406.6868872219125
+            },
+            "128": {
+              "status": 200,
+              "ttft_ms": 338.4595999959856,
+              "wall_time": 2.0142915999967954,
+              "gen_tokens": 8192,
+              "prefill_speed": 8028.034006250299,
+              "decode_speed": 4844.622282979757,
+              "throughput": 4066.938471079874
+            }
+          },
+          "vram_mib": 7838
+        }
+      }
+    },
+    "7.2b_w8a16": {
+      "label": "RWKV-7 7.2B W8A16",
+      "batches": [
+        1,
+        8,
+        16,
+        32,
+        48,
+        60
+      ],
+      "backends": {
+        "lightning_cuda": {
+          "non_streaming": {
+            "1": {
+              "status": 200,
+              "wall_time": 0.7618400000064867,
+              "gen_tokens": 64,
+              "prompt_tokens": 18,
+              "prefill_speed": 990.3332471376618,
+              "decode_speed": 86.52988005200986,
+              "e2e_throughput": 84.00714060623632
+            },
+            "8": {
+              "status": 200,
+              "wall_time": 1.1114653000040562,
+              "gen_tokens": 512,
+              "prompt_tokens": 144,
+              "prefill_speed": 1672.5729398605492,
+              "decode_speed": 503.21517146565543,
+              "e2e_throughput": 460.653157591273
+            },
+            "16": {
+              "status": 200,
+              "wall_time": 1.3830047000010381,
+              "gen_tokens": 1024,
+              "prompt_tokens": 288,
+              "prefill_speed": 1863.5216288214326,
+              "decode_speed": 841.502232692789,
+              "e2e_throughput": 740.4168619233408
+            },
+            "32": {
+              "status": 200,
+              "wall_time": 2.0215595999979996,
+              "gen_tokens": 2048,
+              "prompt_tokens": 576,
+              "prefill_speed": 2560.970892520587,
+              "decode_speed": 1151.493796130385,
+              "e2e_throughput": 1013.079208746567
+            },
+            "60": {
+              "status": 200,
+              "wall_time": 2.6341213999985484,
+              "gen_tokens": 3840,
+              "prompt_tokens": 1080,
+              "prefill_speed": 2701.8250828434607,
+              "decode_speed": 1742.0059279917352,
+              "e2e_throughput": 1457.791580905161
+            },
+            "48": {
+              "status": 200,
+              "wall_time": 2.3354230000040843,
+              "gen_tokens": 3072,
+              "prompt_tokens": 864,
+              "prefill_speed": 2928.4829881915025,
+              "decode_speed": 1523.8396075478079,
+              "e2e_throughput": 1315.3933998229134
+            }
+          },
+          "streaming": {
+            "1": {
+              "status": 200,
+              "ttft_ms": 22.9003000058583,
+              "wall_time": 0.7538196000023163,
+              "gen_tokens": 64,
+              "prefill_speed": 952.0082084263304,
+              "decode_speed": 87.5111952798649,
+              "throughput": 84.90094977605165
+            },
+            "8": {
+              "status": 200,
+              "ttft_ms": 97.12569999828702,
+              "wall_time": 1.1189865999986068,
+              "gen_tokens": 512,
+              "prefill_speed": 1617.8048410562917,
+              "decode_speed": 500.1307959249499,
+              "throughput": 457.55686439912455
+            },
+            "16": {
+              "status": 200,
+              "ttft_ms": 180.7448999970802,
+              "wall_time": 1.392986300001212,
+              "gen_tokens": 1024,
+              "prefill_speed": 1876.9661709433906,
+              "decode_speed": 842.7246241748562,
+              "throughput": 735.1113216254238
+            },
+            "32": {
+              "status": 200,
+              "ttft_ms": 244.88869999913732,
+              "wall_time": 2.0491464999940945,
+              "gen_tokens": 2048,
+              "prefill_speed": 2604.2573277516626,
+              "decode_speed": 1131.117256651831,
+              "throughput": 999.4404987666339
+            },
+            "48": {
+              "status": 200,
+              "ttft_ms": 329.6143999978085,
+              "wall_time": 2.3370568999962416,
+              "gen_tokens": 3072,
+              "prefill_speed": 2909.820813638438,
+              "decode_speed": 1522.7691159819674,
+              "throughput": 1314.4737725491152
+            }
+          },
+          "vram_mib": 9470
+        },
+        "infer4cuda": {
+          "non_streaming": {
+            "1": {
+              "status": 200,
+              "wall_time": 0.6686785999991116,
+              "gen_tokens": 64,
+              "prompt_tokens": 18,
+              "prefill_speed": 991.0093430158616,
+              "decode_speed": 98.93993588382968,
+              "e2e_throughput": 95.71115331055162
+            },
+            "8": {
+              "status": 200,
+              "wall_time": 0.9955542000025162,
+              "gen_tokens": 512,
+              "prompt_tokens": 144,
+              "prefill_speed": 1508.7728856748301,
+              "decode_speed": 574.3004582962525,
+              "e2e_throughput": 514.28641454047
+            },
+            "16": {
+              "status": 200,
+              "wall_time": 1.128839599994535,
+              "gen_tokens": 1024,
+              "prompt_tokens": 288,
+              "prefill_speed": 1925.079643485945,
+              "decode_speed": 1057.8902548368778,
+              "e2e_throughput": 907.1262205941016
+            },
+            "32": {
+              "status": 200,
+              "wall_time": 1.479084700004023,
+              "gen_tokens": 2048,
+              "prompt_tokens": 576,
+              "prefill_speed": 2665.368533473512,
+              "decode_speed": 1643.993919470146,
+              "e2e_throughput": 1384.6401088419275
+            },
+            "60": {
+              "status": 200,
+              "wall_time": 2.304858299998159,
+              "gen_tokens": 3840,
+              "prompt_tokens": 1080,
+              "prefill_speed": 2829.2678326393766,
+              "decode_speed": 2025.750667231626,
+              "e2e_throughput": 1666.0460211385086
+            },
+            "48": {
+              "status": 200,
+              "wall_time": 2.4018565000005765,
+              "gen_tokens": 3072,
+              "prompt_tokens": 864,
+              "prefill_speed": 2373.7372349807547,
+              "decode_speed": 1527.5973742629976,
+              "e2e_throughput": 1279.0106319837437
+            }
+          },
+          "streaming": {
+            "1": {
+              "status": 200,
+              "ttft_ms": 22.282499994616956,
+              "wall_time": 0.6812371999985771,
+              "gen_tokens": 64,
+              "prefill_speed": 998.1202069435897,
+              "decode_speed": 97.0926663026703,
+              "throughput": 93.94671929268348
+            },
+            "8": {
+              "status": 200,
+              "ttft_ms": 122.68739999854006,
+              "wall_time": 1.014897099994414,
+              "gen_tokens": 512,
+              "prefill_speed": 1432.1147760431065,
+              "decode_speed": 572.6866284495281,
+              "throughput": 504.484641844792
+            },
+            "16": {
+              "status": 200,
+              "ttft_ms": 158.04339999885997,
+              "wall_time": 1.1448825000043144,
+              "gen_tokens": 1024,
+              "prefill_speed": 2012.7656868178522,
+              "decode_speed": 1032.9579143288513,
+              "throughput": 894.4149290395662
+            },
+            "32": {
+              "status": 200,
+              "ttft_ms": 237.52499999682186,
+              "wall_time": 1.4778903999977047,
+              "gen_tokens": 2048,
+              "prefill_speed": 2677.7134744308582,
+              "decode_speed": 1643.141185301717,
+              "throughput": 1385.7590522295704
+            },
+            "48": {
+              "status": 200,
+              "ttft_ms": 404.7707000063383,
+              "wall_time": 2.4387172000060673,
+              "gen_tokens": 3072,
+              "prefill_speed": 2440.343625237785,
+              "decode_speed": 1503.5636219829614,
+              "throughput": 1259.678654003981
+            }
+          },
+          "vram_mib": 9410
+        }
+      }
+    }
+  }
+}

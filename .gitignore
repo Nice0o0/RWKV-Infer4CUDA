@@ -1,0 +1,32 @@
+# Build artifacts
+build/
+build*/
+cmake-build-*/
+out/
+dist/
+vcpkg_installed/
+.vcpkg-cache/
+
+# IDE & OS
+.vscode/
+.vs/
+.idea/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Runtime state & caches
+rwkv_sessions.db
+rwkv_sessions.db-*
+rwkv_batch/
+uploads/
+*.tune
+
+# Large model weights & profiling outputs
+*.pth
+*.rwkvq
+*.safetensors
+*.gguf
+*.ncu-rep
+*.ncu-repz
+tmp/

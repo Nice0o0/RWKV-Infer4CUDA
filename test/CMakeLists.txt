@@ -1,0 +1,59 @@
+function(rwkv_add_unit_test target_name source_file)
+  add_executable(${target_name} ${source_file})
+  target_link_libraries(${target_name} PRIVATE rwkv::backend)
+  target_include_directories(${target_name} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/inference
+    ${CMAKE_CURRENT_SOURCE_DIR}/kernels
+    ${PROJECT_SOURCE_DIR}/cuda
+    ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/quant/format
+    ${PROJECT_SOURCE_DIR}/quant/kernels
+  )
+  target_compile_definitions(${target_name} PRIVATE RWKV_TEST_REPO_ROOT="${PROJECT_SOURCE_DIR}")
+  if(MSVC)
+    target_compile_options(${target_name} PRIVATE /O2 /utf-8 /EHsc)
+  else()
+    target_compile_options(${target_name} PRIVATE -O2)
+  endif()
+  add_test(NAME ${target_name} COMMAND ${target_name})
+endfunction()
+
+# Inference & runtime unit tests
+rwkv_add_unit_test(rwkv_tokenizer_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/tokenizer_test.cpp)
+rwkv_add_unit_test(rwkv_sampler_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/sampler_test.cpp)
+rwkv_add_unit_test(rwkv_state_cache_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/state_cache_test.cpp)
+rwkv_add_unit_test(rwkv_uploaded_state_store_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/uploaded_state_store_test.cpp)
+rwkv_add_unit_test(rwkv_prefill_admission_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/prefill_admission_test.cpp)
+rwkv_add_unit_test(rwkv_inference_engine_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/inference_engine_test.cpp)
+
+rwkv_add_unit_test(rwkv_prompt_cache_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/prompt_cache_test.cpp)
+set_tests_properties(rwkv_prompt_cache_test PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_prefix_cache_index_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/prefix_cache_index_test.cpp)
+set_tests_properties(rwkv_prefix_cache_index_test PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_continuous_batching_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/continuous_batching_test.cpp)
+set_tests_properties(rwkv_continuous_batching_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
+# MiSS inference adapter unit tests
+rwkv_add_unit_test(rwkv_miss_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/miss_test.cpp)
+set_tests_properties(rwkv_miss_test PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_miss_model_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/miss_model_test.cpp)
+set_tests_properties(rwkv_miss_model_test PROPERTIES SKIP_RETURN_CODE 77)
+
+# Archive & CUDA kernel unit tests
+rwkv_add_unit_test(rwkv_pth_archive_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/pth_archive_test.cpp)
+rwkv_add_unit_test(rwkv_quantized_archive_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/quantized_archive_test.cpp)
+rwkv_add_unit_test(rwkv_non4096_kernels_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/non4096_kernels_test.cpp)
+rwkv_add_unit_test(rwkv_w8a16_kernels_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/w8a16_kernels_test.cpp)
+
+rwkv_add_unit_test(rwkv_sb6_kernels_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/sb6_kernels_test.cpp)
+set_tests_properties(rwkv_sb6_kernels_test PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_kernel_safety_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/kernel_safety_test.cpp)
+set_tests_properties(rwkv_kernel_safety_test PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_quantized_model_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/quantized_model_test.cpp)
+set_tests_properties(rwkv_quantized_model_test PROPERTIES SKIP_RETURN_CODE 77)

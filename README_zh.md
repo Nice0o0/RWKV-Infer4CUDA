@@ -1,0 +1,193 @@
+<div align="center">
+  <h1>RWKV-Infer4CUDA</h1>
+  <p><strong>面向现代 NVIDIA GPU（Ampere <code>sm_80</code> ~ Blackwell <code>sm_120</code>）的独立高性能 RWKV-7 CUDA 推理引擎与 OpenAI 兼容服务</strong></p>
+
+  ![CI](https://img.shields.io/badge/CI-passing-2EA44F?logo=githubactions&logoColor=white)
+  ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
+  ![CUDA](https://img.shields.io/badge/CUDA-12.x%20%C2%B7%2013.x-76B900?logo=nvidia&logoColor=white)
+  ![SM](https://img.shields.io/badge/SM-80%20%C2%B7%2086%20%C2%B7%2089%20%C2%B7%2090%20%C2%B7%20120-76B900?logo=nvidia&logoColor=white)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+</div>
+
+[English](README.md)
+
+**RWKV-Infer4CUDA** 专注纯 CUDA 推理场景，提供从底层算子核函数（FP16 / W8A16 / SB6 4–6bit）、C++ 核心库（`rwkv::backend`）、流式 CLI 到 OpenAI 兼容 HTTP Server（支持 Continuous Batching、Prefix Cache、SQLite State Cache 与 MiSS/NoRA 推理适配器热加载）的完整轻量化部署方案。
+
+---
+
+## 快速开始
+
+### 1. 环境依赖与编译
+
+- **基础工具**：CMake >= 3.24、C++17 编译器（MSVC 2022 / GCC / Clang）、CUDA Toolkit >= 12.x（推荐 `sm_80` 及以上显卡）
+- **C++ 依赖**：`sqlite3`、`jsoncpp`、`openssl`、`zlib`，以及可选的 `drogon`（用于构建 OpenAI HTTP Server，Windows 下可通过根目录 `vcpkg.json` 自动拉取）
+
+**Windows (Visual Studio 2022 + vcpkg)：**
+
+```powershell
+# 将 120 替换为你的显卡架构：RTX 30=86, RTX 40=89, RTX 50=120, A100=80, H100=90（或 "80;86;89;90;120"）
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+  -DCMAKE_TOOLCHAIN_FILE=G:/vcpkg/scripts/buildsystems/vcpkg.cmake `
+  -DCMAKE_CUDA_ARCHITECTURES=120
+
+cmake --build build --config Release --parallel
+```
+
+**Linux (Ninja / Make)：**
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="native"
+cmake --build build -j
+```
+
+### 2. 离线 W8A16 量化（可选）
+
+```powershell
+.\build\Release\rwkv_quantize.exe --input model.pth --output model_w8.rwkvq
+```
+
+### 3. 启动 OpenAI 兼容 HTTP Server
+
+```powershell
+$env:RWKV_CUDA_GRAPH = "1"
+.\build\Release\rwkv_infer_server.exe `
+  --model-path path\to\model_w8.rwkvq `
+  --vocab-path assets\rwkv_vocab_v20230424.txt `
+  --host 127.0.0.1 --port 8000 `
+  --decode-batch-size 64 --chunk-size 128
+```
+
+通过 OpenAI 协议调用：
+
+```bash
+curl http://127.0.0.1:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "default",
+    "messages": [{"role": "user", "content": "用一句话介绍 RWKV-7 架构"}],
+    "max_tokens": 128,
+    "temperature": 0.7
+  }'
+```
+
+更多接口文档见 [docs/http-api.zh-CN.md](docs/http-api.zh-CN.md) 与 [docs/continuous-batching.zh-CN.md](docs/continuous-batching.zh-CN.md)。
+
+### 4. 命令行流式推理 & 压测
+
+```powershell
+# 命令行流式单次推理（省略 --prompt 进入多轮对话模式）
+.\build\Release\rwkv_cli.exe `
+  --model path\to\model_w8.rwkvq `
+  --vocab assets\rwkv_vocab_v20230424.txt `
+  --prompt "你好，请介绍一下你自己" --max-tokens 128
+
+# 端到端 Decode / Prefill 压测
+$env:RWKV_CUDA_GRAPH = "1"
+.\build\Release\rwkv_model_bench.exe path\to\model_w8.rwkvq --batches 1,8,32,64 --prefill-tokens 128,512
+
+# 运行全部 18 项单元测试
+ctest --test-dir build -C Release --output-on-failure
+```
+
+---
+
+## 性能评测与提升
+
+在 **NVIDIA GeForce RTX 5070 Ti Laptop GPU（12 GB GDDR7, `sm_120`）** 上，按统一 HTTP 批处理评测协议（`RWKV_CUDA_GRAPH=1`、关闭前缀缓存、`max_tokens=64`、`/v1/batch/completions`），实测对比 **RWKV-Infer4CUDA** 与上游官方 **rwkv_lightning_cuda v1.8.16**：
+
+- **RWKV-7 2.9B W8A16**：端到端吞吐最高提升 **+54.9%**（`bsz=32` 纯 Decode **3,513.1 tok/s**，较上游 **+65.4%**）；`bsz=1` 延迟降低 **23.9%**；`bsz=128` 端到端达 **3,801.3 tok/s**（纯 Decode **4,503.2 tok/s**）。
+- **RWKV-7 7.2B W8A16**：`bsz=32` 端到端吞吐提升 **+36.7%**（纯 Decode **1,644.0 tok/s**，**+42.8%**）；12 GB 显存满载 `bsz=60` 端到端 **1,666.0 tok/s**（纯 Decode **2,025.8 tok/s**）。
+- **RWKV-7 2.9B BF16/FP16**：全批大小端到端吞吐提升 **+6.1% ~ +33.1%**，`bsz=128` 达 **4,078.0 tok/s**（纯 Decode **4,860.8 tok/s**），`bsz=1` 流式 TTFT 降低 **41.5%**。
+
+上述收益来自基于 Nsight Compute 瓶颈剖析的多轮底层 CUDA 优化：W8A16 零 Bank Conflict SMEM Swizzle、专用 `bm32_bn128` MMA 核消除 `M=32` 50% 行浪费、256 线程 3-stage `bm128` Prefill 流水线、WKV-7 `seq_v2` 双缓冲 `v_ptr` 预取、`one_cp` 16B 状态向量化（寄存器压半）、95.5% Occupancy 的 `uint4` FP16 GEMV，以及单遍寄存器缓存 `LayerNorm + TokenShift`。
+
+![Throughput comparison 2.9B W8A16](assets/throughput_2p9b_w8a16.png)
+![E2E latency comparison 2.9B W8A16](assets/latency_2p9b_w8a16.png)
+![Throughput comparison 7.2B W8A16](assets/throughput_7p2b_w8a16.png)
+
+### 关键点位对比摘要（RWKV-Infer4CUDA / rwkv_lightning_cuda v1.8.16）
+
+| 模型 / 精度 | Batch | 端到端延迟 (s) ↓ | 端到端吞吐 (tok/s) ↑ | 纯 Decode (tok/s) ↑ | 端到端吞吐提升 ↑ |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **2.9B W8A16** | 1 | **0.333** / 0.437 | **192.5** / 146.5 | **201.7** / 152.1 | **+31.4%** |
+| **2.9B W8A16** | 8 | **0.513** / 0.794 | **997.2** / 644.6 | **1,098.4** / 687.0 | **+54.7%** |
+| **2.9B W8A16** | 32 | **0.698** / 1.082 | **2,932.9** / 1,893.4 | **3,513.1** / 2,123.5 | **+54.9%** |
+| **2.9B W8A16** | 128 | **2.155** / 2.368 | **3,801.3** / 3,459.2 | **4,503.2** / 4,086.1 | **+9.9%** |
+| **7.2B W8A16** | 1 | **0.669** / 0.762 | **95.7** / 84.0 | **98.9** / 86.5 | **+13.9%** |
+| **7.2B W8A16** | 32 | **1.479** / 2.022 | **1,384.6** / 1,013.1 | **1,644.0** / 1,151.5 | **+36.7%** |
+| **7.2B W8A16** | 60 | **2.305** / 2.634 | **1,666.0** / 1,457.8 | **2,025.8** / 1,742.0 | **+14.3%** |
+| **2.9B FP16** | 8 | **0.717** / 0.954 | **713.9** / 536.5 | **749.9** / 557.4 | **+33.1%** |
+| **2.9B FP16** | 128 | **2.009** / 2.131 | **4,078.0** / 3,844.2 | **4,860.8** / 4,530.0 | **+6.1%** |
+
+完整三模型逐批表格、TTFT 对比图、测试条件与原始数据见 **[docs/benchmark.zh-CN.md](docs/benchmark.zh-CN.md)** 与 [docs/benchmark_rtx5070ti.json](docs/benchmark_rtx5070ti.json)。
+
+---
+
+## 核心特性与 CUDA 算子优化
+
+- **W8A16 Tensor Core GEMM & GEMV**（[quant/kernels/w8a16.cu](quant/kernels/w8a16.cu)）
+  - 新增 `bm32_bn128` 专用核消除 `M=32` 50% 行浪费；
+  - Prefill `bm128` 升级为 256 线程 3-stage 流水线（`72 KB` SMEM、`W8FragB` 复用翻倍、每 tile 单 barrier）；
+  - Raw-KN 16B Zero-Bank-Conflict SMEM Swizzle + IEEE-754 位运算快速 INT8→FP16 反量化；
+  - 锁无关自动调优缓存与 `split_k=1` 优化路径。
+- **WKV-7 算子优化**（[cuda/wkv_fp16.cu](cuda/wkv_fp16.cu)）
+  - Prefill `wkv_fp16_seq_v2` 双缓冲 `cp.async` 预取 `v_ptr` 并全面覆盖 `T >= 2` 的任意 Batch；
+  - Decode `wkv_fp16_one_cp` 保持 `[B, H, K, V]` 二进制状态兼容，利用 padded SMEM 实现 16B 合并异步读写，寄存器减半（`112 → 56`）。
+- **FP16 稠密与稀疏融合核**（[cuda/dense_ops_fp16.cu](cuda/dense_ops_fp16.cu) / [cuda/elementwise_sparse_fp16.cu](cuda/elementwise_sparse_fp16.cu)）
+  - `exact` / `exact4` GEMV 16B `uint4` 向量化读取 + `__half2` 合并写回（`40` 寄存器、95.5% Occupancy）；
+  - `C=1024/2048/2560/4096` 单遍寄存器缓存 `LayerNorm + TokenShift`；
+  - Low-Rank LoRA 融合、Sparse Cmix（`no-fc`）合并写回与 cuBLASLt 路径。
+- **推理服务与 C++ 库能力**
+  - OpenAI 兼容 HTTP 接口（`/v1/chat/completions`、`/v1/batch/completions`、`/v1/models`、`/state/*`）；
+  - Continuous Batching、VRAM/RAM Prefix Cache、SQLite Session 状态持久化、动态模型切换与 MiSS/NoRA 推理适配器支持。
+
+---
+
+## 目录结构与 C++ 库集成
+
+```text
+RWKV-Infer4CUDA/
+├── CMakeLists.txt              # 纯 CUDA CMake 根配置
+├── LICENSE                     # MIT 许可证
+├── VERSION                     # 项目版本号
+├── vcpkg.json                  # 依赖清单 (drogon, sqlite3, jsoncpp, openssl, zlib)
+├── assets/                     # RWKV 词表与评测对比图表
+├── cmake/                      # CMake 选项、依赖、编译优化与打包模块
+├── cuda/                       # RWKV-7 CUDA 算子核函数 (wkv_fp16/fp32, dense_ops_fp16, elementwise_sparse_fp16)
+├── quant/
+│   ├── kernels/                # W8A16 & AsymA16 (SB6) 量化 CUDA 核函数
+│   └── format/                 # .rwkvq 量化模型归档读写
+├── include/rwkv/               # C++ 公共头文件 (runtime / inference / io / server)
+├── src/
+│   ├── backend/                # model_backend.cu: CUDA 推理执行引擎
+│   ├── inference/              # inference_engine / sampler / tokenizer / prefix cache
+│   ├── io/                     # .pth 权重读写与 SHA-256 指纹
+│   ├── miss/ & nora/           # MiSS / NoRA 推理适配器运行时核函数
+│   ├── server/                 # OpenAI 兼容 HTTP 路由、State Cache、Model Router
+│   └── app/server_main.cpp     # OpenAI HTTP Server 入口
+├── tools/                      # cli_main (rwkv_cli), quantize (rwkv_quantize) 及压测/验证工具
+├── test/                       # 推理引擎与 CUDA 算子单元测试 (18 项)
+└── docs/                       # 评测报告、HTTP API 与 Continuous Batching 文档
+```
+
+### 作为 C++ 推理库集成
+
+```cmake
+add_subdirectory(path/to/RWKV-Infer4CUDA)
+target_link_libraries(your_app PRIVATE rwkv::backend)
+```
+
+CMake 可选项：`RWKV_BUILD_SERVER=ON|OFF`、`RWKV_BUILD_TOOLS=ON|OFF`、`RWKV_BUILD_TESTS=ON|OFF`、`CMAKE_CUDA_ARCHITECTURES="native"`。最小调用示例见 [tools/cli_main.cpp](tools/cli_main.cpp)。
+
+---
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源发布。
+
+---
+
+## 参考与致谢
+
+- [Alic-Li/rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)：本项目基于其纯 CUDA 推理后端抽离重构，剥离了训练、AMD HIP 与桌面启动器模块，并针对现代 NVIDIA 架构（Ampere–Blackwell）完成了进一步的 CUDA 算子与运行时优化；评测方法亦参考其 `docs/benchmark.zh-CN.md`。
+- [BlinkDL/RWKV-LM](https://github.com/BlinkDL/RWKV-LM)：感谢 RWKV 团队开源的 RWKV-7 架构与权重。
