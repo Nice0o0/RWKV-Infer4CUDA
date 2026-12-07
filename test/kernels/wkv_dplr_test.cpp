@@ -179,6 +179,10 @@ void run_parity_case(
 }
 
 void bench_shape(int B, int T, int H) {
+  int dev = 0, sm_count = 0;
+  require_cuda(cudaGetDevice(&dev), "get dev");
+  require_cuda(cudaDeviceGetAttribute(&sm_count, cudaDevAttrMultiProcessorCount, dev), "sm_count");
+
   const int C = H * N;
   const size_t total = static_cast<size_t>(B) * T * C;
   const size_t state_n = static_cast<size_t>(B) * C * N;
@@ -194,12 +198,12 @@ void bench_shape(int B, int T, int H) {
   d_y.resize(total, "y");
   d_elapsed.resize(B, "e");
   require_cuda(cudaMemset(d_s.p, 0, state_n * sizeof(half)), "memset s");
-  require_cuda(cudaMemset(d_r.p, 0x3c, total * sizeof(half)), "memset r");
-  require_cuda(cudaMemset(d_w.p, 0x3c, total * sizeof(half)), "memset w");
-  require_cuda(cudaMemset(d_k.p, 0x38, total * sizeof(half)), "memset k");
-  require_cuda(cudaMemset(d_v.p, 0x38, total * sizeof(half)), "memset v");
-  require_cuda(cudaMemset(d_a.p, 0x34, total * sizeof(half)), "memset a");
-  require_cuda(cudaMemset(d_b.p, 0x34, total * sizeof(half)), "memset b");
+  require_cuda(cudaMemset(d_r.p, 0x34, total * sizeof(half)), "memset r");
+  require_cuda(cudaMemset(d_w.p, 0x38, total * sizeof(half)), "memset w");
+  require_cuda(cudaMemset(d_k.p, 0x34, total * sizeof(half)), "memset k");
+  require_cuda(cudaMemset(d_v.p, 0x34, total * sizeof(half)), "memset v");
+  require_cuda(cudaMemset(d_a.p, 0xb4, total * sizeof(half)), "memset a");
+  require_cuda(cudaMemset(d_b.p, 0x30, total * sizeof(half)), "memset b");
   require_cuda(cudaMemset(d_elapsed.p, 0, B * sizeof(int)), "memset e");
 
   cudaEvent_t ev0, ev1;
@@ -209,7 +213,7 @@ void bench_shape(int B, int T, int H) {
     rwkv7_wkv_fp16_seq_launch(nullptr, B, T, C, H, d_s.p, d_r.p, d_w.p, d_k.p, d_v.p, d_a.p, d_b.p, d_y.p, d_elapsed.p);
   }
   require_cuda(cudaDeviceSynchronize(), "warm");
-  constexpr int kIters = 30;
+  const int kIters = (static_cast<int64_t>(B) * T * H >= 500000) ? 15 : 40;
   require_cuda(cudaEventRecord(ev0, nullptr), "rec0");
   for (int i = 0; i < kIters; ++i) {
     rwkv7_wkv_fp16_seq_launch(nullptr, B, T, C, H, d_s.p, d_r.p, d_w.p, d_k.p, d_v.p, d_a.p, d_b.p, d_y.p, d_elapsed.p);
@@ -221,16 +225,36 @@ void bench_shape(int B, int T, int H) {
   cudaEventDestroy(ev0);
   cudaEventDestroy(ev1);
   const double us = (ms * 1000.0) / kIters;
+  const double blk_per_sm = sm_count > 0 ? (static_cast<double>(B) * H / sm_count) : 0.0;
+  const char* impl = rwkv7_wkv_fp16_uses_chunk_dplr(B, T, H) ? "dplr" : "seq_v2";
   std::cout << "  BENCH B=" << std::setw(2) << B << " T=" << std::setw(4) << T
-            << " H=" << std::setw(2) << H << " -> " << std::fixed << std::setprecision(1)
-            << us << " us/call\n";
+            << " H=" << std::setw(2) << H << " [" << std::left << std::setw(6) << impl << std::right
+            << "] (blk=" << std::setw(4) << (B * H)
+            << ", " << std::fixed << std::setprecision(1) << std::setw(5) << blk_per_sm
+            << "/SM, SMs=" << sm_count << ") -> " << std::setw(7) << us << " us/call\n";
 }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   if (!rwkv_test::cuda_device_available()) return 77;
   try {
+    if (argc == 5 && std::string(argv[1]) == "--bench") {
+      bench_shape(std::stoi(argv[2]), std::stoi(argv[3]), std::stoi(argv[4]));
+      return 0;
+    }
+
+    // Force chunk_dplr during unit parity tests unless the caller explicitly
+    // overrode RWKV_WKV_DPLR, so short/partial edge cases (T=16,17,31,50) are
+    // still verified against the DPLR kernel even when auto-routing picks seq_v2.
+    if (!std::getenv("RWKV_WKV_DPLR")) {
+#ifdef _WIN32
+      _putenv_s("RWKV_WKV_DPLR", "1");
+#else
+      setenv("RWKV_WKV_DPLR", "1", 0);
+#endif
+    }
+
     run_parity_case("exact_1chunk_T16",       1,  16,  4, false, false, false, 101);
     run_parity_case("partial_T17_w0_s0",      2,  17,  4, true,  true,  false, 102);
     run_parity_case("partial_T31_s0",         2,  31,  4, false, true,  false, 103);

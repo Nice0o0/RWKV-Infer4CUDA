@@ -1245,22 +1245,62 @@ __global__ __launch_bounds__(128, 2) void wkv_fp16_chunk_dplr_kernel(
 #endif
 }
 
-bool device_supports_chunk_dplr() {
-  static const bool supported = []() {
+struct ChunkDplrConfig {
+  bool supported = false;
+  int sm_count = 0;
+  int env_override = -1;  // -1: auto, 0: force seq_v2, 1: force chunk_dplr
+};
+
+const ChunkDplrConfig& get_chunk_dplr_config() {
+  static const ChunkDplrConfig cfg = []() {
+    ChunkDplrConfig c;
     if (const char* env = std::getenv("RWKV_WKV_DPLR")) {
-      if (env[0] == '0' && env[1] == '\0') return false;
+      if (env[0] == '0' && env[1] == '\0') {
+        c.env_override = 0;
+      } else if (env[0] == '1' && env[1] == '\0') {
+        c.env_override = 1;
+      }
     }
     int dev = 0;
-    if (cudaGetDevice(&dev) != cudaSuccess) return false;
     int major = 0;
-    if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) return false;
-    return major >= 8;
+    if (cudaGetDevice(&dev) == cudaSuccess &&
+        cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
+        major >= 8) {
+      c.supported = true;
+      int sms = 0;
+      if (cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) == cudaSuccess) {
+        c.sm_count = sms;
+      }
+    }
+    return c;
   }();
-  return supported;
+  return cfg;
 }
 
-bool use_chunk_dplr(int T) {
-  return T >= 16 && device_supports_chunk_dplr();
+bool use_chunk_dplr(int B, int T, int H) {
+  if (T < 16) return false;
+  const auto& cfg = get_chunk_dplr_config();
+  if (!cfg.supported) return false;
+  if (cfg.env_override == 0) return false;
+  if (cfg.env_override == 1) return true;
+
+  // Auto-routing based on SM-normalized grid occupancy (B * H / sm_count) and
+  // 16-step chunk fill efficiency (T / ceil_16(T)):
+  //   - T < 32: seq_v2 wins (1-chunk prologue / partial-chunk padding waste)
+  //   - <= 1 blk/SM (single wave, ~1.5x-1.8x): T >= 32, fill >= 85%
+  //   - <= 6 blk/SM (mid wave,    ~1.1x-1.4x): T >= 48, fill >= 89%
+  //   -  > 6 blk/SM (saturated,   ~1.05x-1.1x): T >= 64, fill >= 94%
+  if (T < 32) return false;
+  const int padded_T = ((T + 15) / 16) * 16;
+  const int64_t blocks = static_cast<int64_t>(B) * H;
+  const int64_t sm = (cfg.sm_count > 0) ? cfg.sm_count : 46;
+  if (blocks <= sm) {
+    return T * 100 >= padded_T * 85;
+  }
+  if (blocks <= sm * 6) {
+    return T >= 48 && T * 100 >= padded_T * 89;
+  }
+  return T >= 64 && T * 100 >= padded_T * 94;
 }
 
 bool use_v2_seq(int B, int T) {
@@ -1269,6 +1309,10 @@ bool use_v2_seq(int B, int T) {
 }
 
 }  // namespace
+
+bool rwkv7_wkv_fp16_uses_chunk_dplr(int B, int T, int H) {
+  return use_chunk_dplr(B, T, H);
+}
 
 void rwkv7_wkv_fp16_seq_launch(
     cudaStream_t stream,
@@ -1291,7 +1335,7 @@ void rwkv7_wkv_fp16_seq_launch(
     rwkv7_wkv_fp16_one_launch(stream, B, C, H, state, r, w, k, v, a, b, y, elapsed_t);
     return;
   }
-  if (use_chunk_dplr(T)) {
+  if (use_chunk_dplr(B, T, H)) {
     wkv_fp16_chunk_dplr_kernel<<<dim3(B * H), dim3(128), 0, stream>>>(
         T, C, H, state, r, w, nullptr, k, v, a, b, y);
   } else if (use_v2_seq(B, T)) {
@@ -1348,7 +1392,7 @@ void rwkv7_wkv_fp16_seq_w0_launch(
     rwkv7_wkv_fp16_one_w0_launch(stream, B, C, H, state, r, w, w0, k, v, a, b, y, elapsed_t);
     return;
   }
-  if (use_chunk_dplr(T)) {
+  if (use_chunk_dplr(B, T, H)) {
     wkv_fp16_chunk_dplr_kernel<<<dim3(B * H), dim3(128), 0, stream>>>(
         T, C, H, state, r, w, w0, k, v, a, b, y);
   } else if (use_v2_seq(B, T)) {
