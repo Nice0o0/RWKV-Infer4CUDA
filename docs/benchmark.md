@@ -74,3 +74,27 @@ This document compares end-to-end HTTP serving performance between **RWKV-Infer4
 | 128 | **2.009** / 2.131 | 338.5 / **329.6** | **4,078.0** / 3,844.2 | **4,860.8** / 4,530.0 | **+6.1%** |
 
 *Highlight: Reaches **4,078.0 tok/s** E2E (**4,860.8 tok/s** pure decode) at `bsz=128`, while single-request streaming TTFT drops from `33.0 ms` to **`19.3 ms` (-41.5%)**.*
+
+---
+
+## 4. Long-Context Prefill & Chunkwise DPLR Tensor Core WKV-7 (`T = 128–1024`)
+
+Single-kernel persistent-state **Chunkwise DPLR Tensor Core** (`wkv_fp16_chunk_dplr_kernel`, `RWKV_WKV_DPLR=1`) vs optimized scalar `wkv_fp16_seq_v2_kernel` (`RWKV_WKV_DPLR=0`) on RTX 5070 Ti Laptop (`sm_120`):
+
+### Isolated WKV-7 Kernel Latency (`rwkv_wkv_dplr_test`)
+
+| Shape | Scalar `seq_v2` (`us`) | **Chunkwise DPLR TC (`us`)** | Speedup | Accuracy vs CPU FP64 (`Y rel_l2` / `cos`) |
+| :--- | ---: | ---: | ---: | :---: |
+| `B=1, T=128, H=40` (2.9B) | 32.5 | **19.8** | **1.64× (-39.1%)** | `3.9e-4` / `1.000000` |
+| `B=1, T=512, H=40` (2.9B) | 117.5 | **67.6** | **1.74× (-42.5%)** | `4.1e-4` / `1.000000` |
+| `B=1, T=512, H=64` (7.2B) | 137.4 | **93.2** | **1.47× (-32.2%)** | `4.1e-4` / `1.000000` |
+| `B=1, T=1024, H=64` (7.2B) | 408.2 | **194.7** *(NCU: 188.0)* | **2.10× (-52.3%)** | `4.1e-4` / `1.000000` |
+| `B=8, T=128, H=40 / 64` | 103.5 / 175.6 | **89.6 / 160.2** | **-13.4% / -8.8%** | `4.0e-4` / `1.000000` |
+
+### End-to-End Model Prefill (`rwkv_model_bench`, `B = 1`, `RWKV_CUDA_GRAPH=1`)
+
+| Model | `T = 512` (`seq_v2` → **DPLR TC**) | `T = 1024` (`seq_v2` → **DPLR TC**) | Peak Prefill Throughput |
+| :--- | ---: | ---: | ---: |
+| **2.9B W8A16** | `76.30` → **`73.57 ms`** (-3.6%) | `149.21` → **`143.83 ms`** (-3.6%) | **7,119 tok/s** |
+| **2.9B BF16/FP16** | `68.10` → **`66.55 ms`** (-2.3%) | `130.01` → **`127.88 ms`** (-1.6%) | **8,008 tok/s** |
+| **7.2B W8A16** | `167.88` → **`166.52 ms`** (-0.8%) | `338.22` → **`325.78 ms`** (-3.7%) | **3,143 tok/s** |

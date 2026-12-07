@@ -85,7 +85,7 @@ See [docs/http-api.md](docs/http-api.md) for the full HTTP API specification.
 $env:RWKV_CUDA_GRAPH = "1"
 .\build\Release\rwkv_model_bench.exe path\to\model_w8.rwkvq --batches 1,8,32,64 --prefill-tokens 128,512
 
-# Run all 18 unit tests
+# Run all 19 unit tests
 ctest --test-dir build -C Release --output-on-failure
 ```
 
@@ -99,7 +99,7 @@ Measured head-to-head against upstream **rwkv_lightning_cuda v1.8.16** on **NVID
 - **Up to +36.7% E2E throughput (+42.8% pure decode)** on **RWKV-7 7.2B W8A16** (`bsz=32`: `1,384.6` vs `1,013.1 tok/s`; 12 GB peak at `bsz=60` reaches **1,666.0 tok/s** E2E / **2,025.8 tok/s** decode).
 - **+6.1% to +33.1% E2E throughput** across all batch sizes on **RWKV-7 2.9B BF16/FP16** (`bsz=128` reaches **4,078.0 tok/s** E2E / **4,860.8 tok/s** decode; `bsz=1` streaming TTFT drops **-41.5%**).
 
-These speedups come directly from Nsight Compute–guided CUDA kernel optimizations—including zero-bank-conflict W8A16 SMEM swizzling, a dedicated `bm32_bn128` MMA tile eliminating 50% wasted compute at `M=32`, 256-thread 3-stage `bm128` prefill MMA, double-buffered `v_ptr` `cp.async` WKV-7 prefill, 16B vectorized WKV-7 decode state staging, 95.5%-occupancy `uint4` FP16 GEMV, and single-pass register-cached `LayerNorm + TokenShift`.
+These speedups come directly from Nsight Compute–guided CUDA kernel optimizations—including a single-kernel persistent-state **Chunkwise DPLR Tensor Core WKV-7** prefill engine (`C=16`, midpoint-centered TF32 `mma.m16n8k8` + FP16 `ldmatrix`/`mma.m16n8k16`, up to **2.17× faster** than scalar WKV with 3× lower FP64 error), zero-bank-conflict W8A16 SMEM swizzling, a dedicated `bm32_bn128` MMA tile eliminating 50% wasted compute at `M=32`, 256-thread 3-stage `bm128` prefill MMA, 16B vectorized WKV-7 decode state staging, 95.5%-occupancy `uint4` FP16 GEMV, and single-pass register-cached `LayerNorm + TokenShift`.
 
 ![Throughput comparison 2.9B W8A16](assets/throughput_2p9b_w8a16.png)
 ![E2E latency comparison 2.9B W8A16](assets/latency_2p9b_w8a16.png)
@@ -131,7 +131,8 @@ Full per-batch tables, TTFT charts, test conditions, and raw JSON: **[docs/bench
   - 16B Zero-Bank-Conflict SMEM Swizzle for Raw-KN layout + IEEE-754 bit-trick INT8→FP16 dequantization;
   - Lock-free W8A16 tuning cache & `split_k=1` fast path.
 - **WKV-7 Kernels** ([cuda/wkv_fp16.cu](cuda/wkv_fp16.cu))
-  - `wkv_fp16_seq_v2` overlaps double-buffered `v_ptr` `cp.async` prefetch with `exp2f` / `HFMA2` and enables the v2 fast path for all `T >= 2` batches;
+  - **Chunkwise DPLR Tensor Core Prefill** (`wkv_fp16_chunk_dplr_kernel`, `T >= 16` on `sm_80+`): single-kernel persistent-state 4-warp column-partitioned design (`45 KiB` static SMEM, `0` local stack, zero extra HBM workspace, 100% CUDA Graph safe); uses midpoint-centered TF32 `mma.m16n8k8` + 4-step nilpotent doubling for `(I-M)^{-1}` + FP16 `ldmatrix`/`mma.m16n8k16`, achieving **33.3% Tensor Core active** and **1.47×–2.17×** raw kernel speedup over scalar `seq_v2` (**3× lower error** vs CPU FP64);
+  - `wkv_fp16_seq_v2` (short `T < 16` / `< sm_80` fallback) overlaps double-buffered `v_ptr` `cp.async` prefetch with `exp2f` / `HFMA2`;
   - `wkv_fp16_one_cp` keeps binary `[B, H, K, V]` layout compatibility while staging the state via padded SMEM (`16B cp.async.cg` / `uint4` writeback), cutting registers from 112 to 56 and global memory requests by 7–10×.
 - **FP16 Dense, Sparse & Norm Kernels** ([cuda/dense_ops_fp16.cu](cuda/dense_ops_fp16.cu), [cuda/elementwise_sparse_fp16.cu](cuda/elementwise_sparse_fp16.cu))
   - `exact` / `exact4` FP16 GEMV upgraded to 16B `uint4` loads + coalesced `__half2` stores (`40` regs, `95.5%` achieved occupancy);
@@ -165,7 +166,7 @@ RWKV-Infer4CUDA/
 │   ├── server/                 # OpenAI HTTP routes, state cache, model router
 │   └── app/server_main.cpp     # OpenAI HTTP server entrypoint
 ├── tools/                      # cli_main (rwkv_cli), quantize (rwkv_quantize), bench & validation tools
-├── test/                       # 18 inference & CUDA kernel unit tests
+├── test/                       # 19 inference & CUDA kernel unit tests
 └── docs/                       # Benchmarks, HTTP API & continuous batching docs
 ```
 

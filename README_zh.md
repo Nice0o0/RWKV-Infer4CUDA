@@ -85,7 +85,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
 $env:RWKV_CUDA_GRAPH = "1"
 .\build\Release\rwkv_model_bench.exe path\to\model_w8.rwkvq --batches 1,8,32,64 --prefill-tokens 128,512
 
-# 运行全部 18 项单元测试
+# 运行全部 19 项单元测试
 ctest --test-dir build -C Release --output-on-failure
 ```
 
@@ -99,7 +99,7 @@ ctest --test-dir build -C Release --output-on-failure
 - **RWKV-7 7.2B W8A16**：`bsz=32` 端到端吞吐提升 **+36.7%**（纯 Decode **1,644.0 tok/s**，**+42.8%**）；12 GB 显存满载 `bsz=60` 端到端 **1,666.0 tok/s**（纯 Decode **2,025.8 tok/s**）。
 - **RWKV-7 2.9B BF16/FP16**：全批大小端到端吞吐提升 **+6.1% ~ +33.1%**，`bsz=128` 达 **4,078.0 tok/s**（纯 Decode **4,860.8 tok/s**），`bsz=1` 流式 TTFT 降低 **41.5%**。
 
-上述收益来自基于 Nsight Compute 瓶颈剖析的多轮底层 CUDA 优化：W8A16 零 Bank Conflict SMEM Swizzle、专用 `bm32_bn128` MMA 核消除 `M=32` 50% 行浪费、256 线程 3-stage `bm128` Prefill 流水线、WKV-7 `seq_v2` 双缓冲 `v_ptr` 预取、`one_cp` 16B 状态向量化（寄存器压半）、95.5% Occupancy 的 `uint4` FP16 GEMV，以及单遍寄存器缓存 `LayerNorm + TokenShift`。
+上述收益来自基于 Nsight Compute 瓶颈剖析的多轮底层 CUDA 优化：单核常驻状态 **Chunkwise DPLR Tensor Core WKV-7** Prefill 引擎（`C=16`，块中点中心化 TF32 `mma.m16n8k8` + FP16 `ldmatrix`/`mma.m16n8k16`，单核较标量核提速最高 **2.17×** 且相对 FP64 误差低 3×）、W8A16 零 Bank Conflict SMEM Swizzle、专用 `bm32_bn128` MMA 核消除 `M=32` 50% 行浪费、256 线程 3-stage `bm128` Prefill 流水线、WKV-7 `one_cp` 16B 状态向量化（寄存器压半）、95.5% Occupancy 的 `uint4` FP16 GEMV，以及单遍寄存器缓存 `LayerNorm + TokenShift`。
 
 ![Throughput comparison 2.9B W8A16](assets/throughput_2p9b_w8a16.png)
 ![E2E latency comparison 2.9B W8A16](assets/latency_2p9b_w8a16.png)
@@ -131,8 +131,9 @@ ctest --test-dir build -C Release --output-on-failure
   - Raw-KN 16B Zero-Bank-Conflict SMEM Swizzle + IEEE-754 位运算快速 INT8→FP16 反量化；
   - 锁无关自动调优缓存与 `split_k=1` 优化路径。
 - **WKV-7 算子优化**（[cuda/wkv_fp16.cu](cuda/wkv_fp16.cu)）
-  - Prefill `wkv_fp16_seq_v2` 双缓冲 `cp.async` 预取 `v_ptr` 并全面覆盖 `T >= 2` 的任意 Batch；
-  - Decode `wkv_fp16_one_cp` 保持 `[B, H, K, V]` 二进制状态兼容，利用 padded SMEM 实现 16B 合并异步读写，寄存器减半（`112 → 56`）。
+  - **Chunkwise DPLR Tensor Core Prefill**（`wkv_fp16_chunk_dplr_kernel`，`sm_80+` 且 `T >= 16`）：单核常驻状态 4-Warp 列切分架构（静态 SMEM `45 KiB`、零 Local Stack 溢出、零额外 HBM Workspace、100% 兼容 CUDA Graph）；块内采用中点中心化 TF32 `mma.m16n8k8` + 4 步幂零倍增求逆 `(I-M)^{-1}` + FP16 `ldmatrix`/`mma.m16n8k16`，Tensor Core 活跃度达 **33.3%**，裸核较优化后标量 `seq_v2` 再提速 **1.47×–2.17×**（相对 CPU FP64 误差降低 3×）；
+  - `wkv_fp16_seq_v2`（`T < 16` 或 `< sm_80` 回退路径）：双缓冲 `cp.async` 预取 `v_ptr`；
+  - `wkv_fp16_one_cp`：保持 `[B, H, K, V]` 二进制状态兼容，利用 padded SMEM 实现 16B 合并异步读写，寄存器减半（`112 → 56`）。
 - **FP16 稠密与稀疏融合核**（[cuda/dense_ops_fp16.cu](cuda/dense_ops_fp16.cu) / [cuda/elementwise_sparse_fp16.cu](cuda/elementwise_sparse_fp16.cu)）
   - `exact` / `exact4` GEMV 16B `uint4` 向量化读取 + `__half2` 合并写回（`40` 寄存器、95.5% Occupancy）；
   - `C=1024/2048/2560/4096` 单遍寄存器缓存 `LayerNorm + TokenShift`；
@@ -166,7 +167,7 @@ RWKV-Infer4CUDA/
 │   ├── server/                 # OpenAI 兼容 HTTP 路由、State Cache、Model Router
 │   └── app/server_main.cpp     # OpenAI HTTP Server 入口
 ├── tools/                      # cli_main (rwkv_cli), quantize (rwkv_quantize) 及压测/验证工具
-├── test/                       # 推理引擎与 CUDA 算子单元测试 (18 项)
+├── test/                       # 推理引擎与 CUDA 算子单元测试 (19 项)
 └── docs/                       # 评测报告、HTTP API 与 Continuous Batching 文档
 ```
 

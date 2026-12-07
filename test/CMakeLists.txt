@@ -47,6 +47,8 @@ set_tests_properties(rwkv_miss_model_test PROPERTIES SKIP_RETURN_CODE 77)
 rwkv_add_unit_test(rwkv_pth_archive_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/pth_archive_test.cpp)
 rwkv_add_unit_test(rwkv_quantized_archive_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/quantized_archive_test.cpp)
 rwkv_add_unit_test(rwkv_non4096_kernels_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/non4096_kernels_test.cpp)
+rwkv_add_unit_test(rwkv_wkv_dplr_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/wkv_dplr_test.cpp)
+set_tests_properties(rwkv_wkv_dplr_test PROPERTIES SKIP_RETURN_CODE 77)
 rwkv_add_unit_test(rwkv_w8a16_kernels_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/w8a16_kernels_test.cpp)
 
 rwkv_add_unit_test(rwkv_sb6_kernels_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/sb6_kernels_test.cpp)
