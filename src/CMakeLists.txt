@@ -17,14 +17,10 @@ set(RWKV_CORE_HOST_SOURCES
 )
 
 set(RWKV_CORE_GPU_SOURCES
-  backend/model_backend.cu
+  ${PROJECT_SOURCE_DIR}/cuda/model_backend.cu
   utils/sampling.cu
   miss/kernels.cu
   nora/kernels.cu
-  ${PROJECT_SOURCE_DIR}/cuda/dense_ops_fp16.cu
-  ${PROJECT_SOURCE_DIR}/cuda/elementwise_sparse_fp16.cu
-  ${PROJECT_SOURCE_DIR}/cuda/wkv_fp16.cu
-  ${PROJECT_SOURCE_DIR}/cuda/wkv_fp32.cu
   ${PROJECT_SOURCE_DIR}/quant/kernels/w8a16.cu
   ${PROJECT_SOURCE_DIR}/quant/kernels/asym_a16.cu
 )
@@ -33,6 +29,7 @@ add_library(rwkv_infer_core STATIC
   ${RWKV_CORE_HOST_SOURCES}
   ${RWKV_CORE_GPU_SOURCES}
 )
+add_subdirectory("${RWKV_MODELING_DIR}" modeling_rwkv7)
 add_library(rwkv::backend ALIAS rwkv_infer_core)
 
 target_link_libraries(rwkv_infer_core PUBLIC
@@ -46,7 +43,6 @@ target_link_libraries(rwkv_infer_core PUBLIC
 target_include_directories(rwkv_infer_core
   PUBLIC ${PROJECT_SOURCE_DIR}/include
   PRIVATE
-    ${PROJECT_SOURCE_DIR}/cuda
     ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/src/utils
     ${PROJECT_SOURCE_DIR}/quant/format

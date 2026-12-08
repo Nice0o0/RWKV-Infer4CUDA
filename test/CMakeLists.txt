@@ -5,7 +5,7 @@ function(rwkv_add_unit_test target_name source_file)
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/inference
     ${CMAKE_CURRENT_SOURCE_DIR}/kernels
-    ${PROJECT_SOURCE_DIR}/cuda
+    ${RWKV_MODELING_DIR}/include
     ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/quant/format
     ${PROJECT_SOURCE_DIR}/quant/kernels

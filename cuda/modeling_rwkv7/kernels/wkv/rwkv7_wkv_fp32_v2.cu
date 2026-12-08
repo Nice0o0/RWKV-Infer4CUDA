@@ -4,7 +4,7 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
-#include "kernels.cuh"
+#include "wkv.cuh"
 
 namespace {
 

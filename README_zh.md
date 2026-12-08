@@ -126,18 +126,16 @@ ctest --test-dir build -C Release --output-on-failure
 ## 核心特性与 CUDA 算子优化
 
 - **W8A16 Tensor Core GEMM & GEMV**（[quant/kernels/w8a16.cu](quant/kernels/w8a16.cu)）
-  - 新增 `bm32_bn128` 专用核消除 `M=32` 50% 行浪费；
-  - Prefill `bm128` 升级为 256 线程 3-stage 流水线（`72 KB` SMEM、`W8FragB` 复用翻倍、每 tile 单 barrier）；
+  - 4-warp 跨 tile 寄存器双缓冲 `64×64×32` Prefill MMA 核（4-stage、`4 CTAs/SM`、L2 Group-M swizzle + 快速 `w8_dequant_raw`）与 `bm32_bn128` Decode 专用核；
   - Raw-KN 16B Zero-Bank-Conflict SMEM Swizzle + IEEE-754 位运算快速 INT8→FP16 反量化；
   - 锁无关自动调优缓存与 `split_k=1` 优化路径。
-- **WKV-7 算子优化**（[cuda/wkv_fp16.cu](cuda/wkv_fp16.cu)）
-  - **Chunkwise DPLR Tensor Core Prefill**（`wkv_fp16_chunk_dplr_kernel`，`sm_80+` 且 `T >= 16`）：单核常驻状态 4-Warp 列切分架构（静态 SMEM `45 KiB`、零 Local Stack 溢出、零额外 HBM Workspace、100% 兼容 CUDA Graph）；块内采用中点中心化 TF32 `mma.m16n8k8` + 4 步幂零倍增求逆 `(I-M)^{-1}` + FP16 `ldmatrix`/`mma.m16n8k16`，Tensor Core 活跃度达 **33.3%**，裸核较优化后标量 `seq_v2` 再提速 **1.47×–2.17×**（相对 CPU FP64 误差降低 3×）；
+- **WKV-7 算子优化**（[cuda/modeling_rwkv7/kernels/wkv/rwkv7_wkv_fp16_v2.cu](cuda/modeling_rwkv7/kernels/wkv/rwkv7_wkv_fp16_v2.cu)）
+  - **Chunkwise DPLR Tensor Core Prefill**（`wkv_fp16_chunk_dplr_kernel`，`sm_80+` 且 `T >= 16`，含 SM 占用率与块填充率自动路由）：单核常驻状态 4-Warp 列切分架构（静态 SMEM `45 KiB`、零 Local Stack 溢出、零额外 HBM Workspace、100% 兼容 CUDA Graph）；块内采用中点中心化 TF32 `mma.m16n8k8` + 4 步幂零倍增求逆 `(I-M)^{-1}` + FP16 `ldmatrix`/`mma.m16n8k16`，Tensor Core 活跃度达 **33.3%**，裸核较优化后标量 `seq_v2` 再提速 **1.47×–2.17×**（相对 CPU FP64 误差降低 3×）；
   - `wkv_fp16_seq_v2`（`T < 16` 或 `< sm_80` 回退路径）：双缓冲 `cp.async` 预取 `v_ptr`；
   - `wkv_fp16_one_cp`：保持 `[B, H, K, V]` 二进制状态兼容，利用 padded SMEM 实现 16B 合并异步读写，寄存器减半（`112 → 56`）。
-- **FP16 稠密与稀疏融合核**（[cuda/dense_ops_fp16.cu](cuda/dense_ops_fp16.cu) / [cuda/elementwise_sparse_fp16.cu](cuda/elementwise_sparse_fp16.cu)）
-  - `exact` / `exact4` GEMV 16B `uint4` 向量化读取 + `__half2` 合并写回（`40` 寄存器、95.5% Occupancy）；
-  - `C=1024/2048/2560/4096` 单遍寄存器缓存 `LayerNorm + TokenShift`；
-  - Low-Rank LoRA 融合、Sparse Cmix（`no-fc`）合并写回与 cuBLASLt 路径。
+- **模块化 RWKV-7 CUDA 算子**（[cuda/modeling_rwkv7/kernels/](cuda/modeling_rwkv7/kernels/)）
+  - **线性与低秩投影**（`linear/projection.cu`）：多组融合 Tensor Core（`mma.m16n8k16`）低秩投影（`att_lowrank` 与融合 `tanh`/`sigmoid`/`vres_gate` 的 `att_lowrank_out`）、`exact`/`exact4` 16B `uint4` 向量化 GEMV 与 cuBLASLt 路径；
+  - **归一化与混合**（`normalization/layer_norm.cu`、`mixing/sparse_ffn.cu`、`mixing/time_channel_mix.cu`）：`C=1024/2048/2560/4096` 单遍寄存器缓存 `LayerNorm + TokenShift`，以及面向 2.9B/7.2B 的 `C_TILE=2560` 专用稀疏 Cmix（`no-fc`）核与分层稀疏路由。
 - **推理服务与 C++ 库能力**
   - OpenAI 兼容 HTTP 接口（`/v1/chat/completions`、`/v1/batch/completions`、`/v1/models`、`/state/*`）；
   - Continuous Batching、VRAM/RAM Prefix Cache、SQLite Session 状态持久化、动态模型切换与 MiSS/NoRA 推理适配器支持。
@@ -154,13 +152,14 @@ RWKV-Infer4CUDA/
 ├── vcpkg.json                  # 依赖清单 (drogon, sqlite3, jsoncpp, openssl, zlib)
 ├── assets/                     # RWKV 词表与评测对比图表
 ├── cmake/                      # CMake 选项、依赖、编译优化与打包模块
-├── cuda/                       # RWKV-7 CUDA 算子核函数 (wkv_fp16/fp32, dense_ops_fp16, elementwise_sparse_fp16)
+├── cuda/
+│   ├── model_backend.cu        # 轻量 ModelBackend 入口封装
+│   └── modeling_rwkv7/         # 按功能拆分的 RWKV-7 运行时与 CUDA 核函数 (forward/weights/state/linear/quantization/kernels/*)
 ├── quant/
 │   ├── kernels/                # W8A16 & AsymA16 (SB6) 量化 CUDA 核函数
 │   └── format/                 # .rwkvq 量化模型归档读写
 ├── include/rwkv/               # C++ 公共头文件 (runtime / inference / io / server)
 ├── src/
-│   ├── backend/                # model_backend.cu: CUDA 推理执行引擎
 │   ├── inference/              # inference_engine / sampler / tokenizer / prefix cache
 │   ├── io/                     # .pth 权重读写与 SHA-256 指纹
 │   ├── miss/ & nora/           # MiSS / NoRA 推理适配器运行时核函数

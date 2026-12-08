@@ -126,18 +126,16 @@ Full per-batch tables, TTFT charts, test conditions, and raw JSON: **[docs/bench
 ## Core CUDA Kernel Optimizations & Features
 
 - **W8A16 Tensor Core GEMM & GEMV** ([quant/kernels/w8a16.cu](quant/kernels/w8a16.cu))
-  - Dedicated `bm32_bn128` MMA kernel (`36 KB` SMEM) removing 50% wasted warp work at `M=32`;
-  - Prefill `bm128` refactored to 256 threads (`2×4` warps, 3-stage `72 KB` SMEM, 1 barrier/tile), doubling `W8FragB` reuse and halving SMEM dequant overhead;
+  - 4-warp cross-tile register-pipelined `64×64×32` Prefill MMA kernel (`4` stages, `4` CTAs/SM, L2 Group-M swizzle + fast `w8_dequant_raw`) and dedicated `bm32_bn128` Decode kernel;
   - 16B Zero-Bank-Conflict SMEM Swizzle for Raw-KN layout + IEEE-754 bit-trick INT8→FP16 dequantization;
   - Lock-free W8A16 tuning cache & `split_k=1` fast path.
-- **WKV-7 Kernels** ([cuda/wkv_fp16.cu](cuda/wkv_fp16.cu))
-  - **Chunkwise DPLR Tensor Core Prefill** (`wkv_fp16_chunk_dplr_kernel`, `T >= 16` on `sm_80+`): single-kernel persistent-state 4-warp column-partitioned design (`45 KiB` static SMEM, `0` local stack, zero extra HBM workspace, 100% CUDA Graph safe); uses midpoint-centered TF32 `mma.m16n8k8` + 4-step nilpotent doubling for `(I-M)^{-1}` + FP16 `ldmatrix`/`mma.m16n8k16`, achieving **33.3% Tensor Core active** and **1.47×–2.17×** raw kernel speedup over scalar `seq_v2` (**3× lower error** vs CPU FP64);
+- **WKV-7 Kernels** ([cuda/modeling_rwkv7/kernels/wkv/rwkv7_wkv_fp16_v2.cu](cuda/modeling_rwkv7/kernels/wkv/rwkv7_wkv_fp16_v2.cu))
+  - **Chunkwise DPLR Tensor Core Prefill** (`wkv_fp16_chunk_dplr_kernel`, `T >= 16` on `sm_80+` with SM-occupancy & chunk-fill auto-routing): single-kernel persistent-state 4-warp column-partitioned design (`45 KiB` static SMEM, `0` local stack, zero extra HBM workspace, 100% CUDA Graph safe); uses midpoint-centered TF32 `mma.m16n8k8` + 4-step nilpotent doubling for `(I-M)^{-1}` + FP16 `ldmatrix`/`mma.m16n8k16`, achieving **33.3% Tensor Core active** and **1.47×–2.17×** raw kernel speedup over scalar `seq_v2` (**3× lower error** vs CPU FP64);
   - `wkv_fp16_seq_v2` (short `T < 16` / `< sm_80` fallback) overlaps double-buffered `v_ptr` `cp.async` prefetch with `exp2f` / `HFMA2`;
   - `wkv_fp16_one_cp` keeps binary `[B, H, K, V]` layout compatibility while staging the state via padded SMEM (`16B cp.async.cg` / `uint4` writeback), cutting registers from 112 to 56 and global memory requests by 7–10×.
-- **FP16 Dense, Sparse & Norm Kernels** ([cuda/dense_ops_fp16.cu](cuda/dense_ops_fp16.cu), [cuda/elementwise_sparse_fp16.cu](cuda/elementwise_sparse_fp16.cu))
-  - `exact` / `exact4` FP16 GEMV upgraded to 16B `uint4` loads + coalesced `__half2` stores (`40` regs, `95.5%` achieved occupancy);
-  - Unified single-pass register-cached `uint4` `LayerNorm + TokenShift` covering `C=1024/2048/2560/4096`;
-  - Fused Low-Rank LoRA projections, coalesced sparse Cmix (`no-fc`) writeback, and cuBLASLt integration.
+- **Modular RWKV-7 CUDA Kernels** ([cuda/modeling_rwkv7/kernels/](cuda/modeling_rwkv7/kernels/))
+  - **Linear & Low-Rank** (`linear/projection.cu`): fused multi-group Tensor Core (`mma.m16n8k16`) low-rank projections (`att_lowrank` + `att_lowrank_out` with fused `tanh`/`sigmoid`/`vres_gate`), 16B `uint4` `exact`/`exact4` FP16 GEMV, and cuBLASLt dispatch;
+  - **Normalization & Mixing** (`normalization/layer_norm.cu`, `mixing/sparse_ffn.cu`, `mixing/time_channel_mix.cu`): unified single-pass register-cached `uint4` `LayerNorm + TokenShift` (`C=1024/2048/2560/4096`), coalesced sparse Cmix (`no-fc`) including dedicated `C_TILE=2560` kernel & measured per-layer sparsity routing for 2.9B/7.2B.
 - **Serving & Library Capabilities**
   - OpenAI-compatible HTTP server (`/v1/chat/completions`, `/v1/batch/completions`, `/v1/models`, `/state/*`), continuous batching, VRAM/RAM prefix caching, SQLite state persistence, dynamic model switching, and MiSS/NoRA inference adapters.
 
@@ -153,13 +151,14 @@ RWKV-Infer4CUDA/
 ├── vcpkg.json                  # Dependencies (drogon, sqlite3, jsoncpp, openssl, zlib)
 ├── assets/                     # RWKV vocabulary & benchmark charts
 ├── cmake/                      # CMake options, dependencies, compiler flags & packaging
-├── cuda/                       # RWKV-7 CUDA kernels (wkv_fp16/fp32, dense_ops_fp16, elementwise_sparse_fp16)
+├── cuda/
+│   ├── model_backend.cu        # Thin ModelBackend entrypoint
+│   └── modeling_rwkv7/         # Modular RWKV-7 runtime & CUDA kernels (forward/weights/state/linear/quantization/kernels/*)
 ├── quant/
 │   ├── kernels/                # W8A16 & AsymA16 (SB6) quantized CUDA kernels
 │   └── format/                 # .rwkvq quantized archive reader/writer
 ├── include/rwkv/               # Public C++ headers (runtime / inference / io / server)
 ├── src/
-│   ├── backend/                # model_backend.cu: CUDA inference runtime & CUDA Graphs
 │   ├── inference/              # inference_engine / sampler / tokenizer / prefix cache
 │   ├── io/                     # .pth archive I/O & SHA-256 fingerprinting
 │   ├── miss/ & nora/           # MiSS / NoRA inference adapter kernels

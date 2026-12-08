@@ -10,6 +10,8 @@ include(RwkvCompilerOptions)
 include(RwkvPackaging)
 include(RwkvVersion)
 
+set(RWKV_MODELING_DIR "${PROJECT_SOURCE_DIR}/cuda/modeling_rwkv7")
+
 add_subdirectory(src)
 
 if(RWKV_BUILD_TOOLS)
