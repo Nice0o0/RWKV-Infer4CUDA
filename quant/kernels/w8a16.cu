@@ -606,7 +606,7 @@ __device__ __forceinline__ void w8_ldmatrix_x4_trans(
     uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3, const void* shared_ptr) {
   const unsigned shared_address = __cvta_generic_to_shared(shared_ptr);
   asm volatile(
-      "ldmatrix.sync.aligned.x4.trans.m8n8.b16 {%0,%1,%2,%3}, [%4];"
+      "ldmatrix.sync.aligned.x4.trans.m8n8.shared.b16 {%0,%1,%2,%3}, [%4];"
       : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
       : "r"(shared_address));
 }
