@@ -58,8 +58,25 @@ std::shared_ptr<ModelRouter::LoadedRuntime> ModelRouter::make_loaded_runtime(
   } catch (const std::exception& error) {
     std::fprintf(stderr, "[PrefillQueue] warmup generation failed: %s\n", error.what());
   }
-  auto admission = std::make_shared<PrefillAdmissionController>([engine]() {
-    return engine->model()->query_prefill_capacity(engine->prefill_chunk_size());
+  auto admission = std::make_shared<PrefillAdmissionController>(
+      [engine]() {
+        return engine->model()->query_prefill_capacity(engine->prefill_chunk_size());
+      },
+      PrefillAdmissionController::kDefaultIdleStallTimeout,
+      [engine]() {
+        return engine->resident_prefill_workspace();
+      },
+      [engine]() {
+        engine->request_prefill_workspace_reclaim();
+      },
+      [engine]() {
+        return engine->has_active_work();
+      });
+  std::weak_ptr<PrefillAdmissionController> weak_admission = admission;
+  engine->set_prefill_workspace_released_callback([weak_admission]() {
+    if (auto locked = weak_admission.lock()) {
+      locked->notify_workspace_changed();
+    }
   });
   auto runtime = std::make_shared<LoadedRuntime>();
   runtime->engine = std::move(engine);
@@ -185,7 +202,9 @@ std::string ModelRouter::load(const std::string& requested_model) {
   StateCacheManager::instance().clear_l1();
   old_runtime.reset();
   rwkv7_miss::adapter_cache().trim();
-  rwkv_gpu::check_cleanup(cudaDeviceSynchronize(), "synchronize GPU before dynamic model load");
+  {
+    rwkv_gpu::check_cleanup(cudaDeviceSynchronize(), "synchronize GPU before dynamic model load");
+  }
 
   std::shared_ptr<LoadedRuntime> loaded;
   try {

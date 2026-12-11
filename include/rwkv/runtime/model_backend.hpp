@@ -16,12 +16,29 @@
 
 namespace rwkv7_server {
 
+struct WorkspaceFootprint {
+  std::size_t arena_bytes = 0;
+  std::size_t lt_workspace_bytes = 0;
+  std::size_t total_bytes() const { return arena_bytes + lt_workspace_bytes; }
+};
+
 struct PrefillCapacity {
   std::size_t free_vram_bytes = 0;
   std::size_t total_vram_bytes = 0;
   std::size_t reserve_vram_bytes = 0;
   std::size_t bytes_per_batch = 0;
   int max_batch_size = 0;
+
+  // Detailed per-component memory model (0 when unpopulated by mock backends).
+  std::size_t state_bytes_per_row = 0;
+  std::size_t logits_bytes_per_row = 0;
+  std::size_t sampler_bytes_per_row = 0;
+  std::size_t arena_bytes_per_token = 0;
+  std::size_t arena_bytes_per_output_row = 0;
+  std::size_t cublas_lt_workspace_bytes = 0;
+  std::size_t bytes_per_decode_row = 0;
+  int max_decode_batch_size = 0;
+  int default_chunk_size = 0;
 };
 
 enum class ThinkType {
@@ -65,6 +82,12 @@ struct RowAdapters {
   std::vector<std::uint8_t> present;  // [layer * TargetCount + target]
   rwkv7_fast_v4::DeviceBuffer<int> row_slot;
   rwkv7_fast_v4::DeviceBuffer<rwkv7_miss::Linear> table;
+  // Structural identity of the device mirror above, published by the backend on
+  // every rebuild; decode graphs captured against an older mirror are retired.
+  std::uint64_t graph_signature = 0;
+  bool graph_signature_valid = false;
+  std::vector<rwkv7_miss::Linear> direct_table;
+  std::uint64_t direct_signature = 0;
 };
 
 struct GenerationState {
@@ -152,6 +175,18 @@ struct DeviceLogits {
   DeviceLogits& operator=(DeviceLogits&&) noexcept = default;
 };
 
+// Variable-length 1D packed forward request supporting mixed prefill + decode
+// sequences in a single 32-layer sweep, indexing directly into a persistent
+// state/logits slot pool with zero physical state compaction.
+struct VarlenForwardBatch {
+  std::vector<int64_t> tokens;        // flat [total_tokens]
+  std::vector<int32_t> cu_seqlens;    // [num_seqs + 1], cu_seqlens[0]=0, back=total_tokens
+  std::vector<int32_t> slot_indices;  // [num_seqs], physical slot index in `state` (>=0)
+  std::vector<int32_t> output_seqs;   // sequence indices whose last token writes FP32 logits
+  std::vector<int32_t> output_slots;  // destination row in `logits.values` (empty => dense [0..N))
+  int num_decode_seqs = 0;            // first `num_decode_seqs` seqs all have length == 1
+};
+
 // Physical blocks interleave batch rows. Each shift block contains one
 // channel vector and each WKV block contains one layer's recurrent state.
 struct PrefixRowLayout {
@@ -192,6 +227,38 @@ class IModelBackend {
       const std::vector<int64_t>& token_batch,
       GenerationState& state,
       DeviceLogits& logits) const = 0;
+  // Optional non-blocking decode hooks so the scheduler can overlap CPU
+  // detokenization/stop-matching/SSE flush with GPU decode execution.
+  virtual void forward_decode_async(
+      const std::vector<int64_t>& token_batch,
+      GenerationState& state,
+      DeviceLogits& logits) const {
+    forward_decode(token_batch, state, logits);
+  }
+  virtual void sync_decode(const DeviceLogits&) const {}
+  virtual cudaStream_t decode_stream(const DeviceLogits&) const { return nullptr; }
+  virtual bool supports_varlen_forward() const { return false; }
+  virtual void forward_decode_indexed_async(
+      const std::vector<int64_t>& token_batch,
+      const std::vector<int32_t>& slot_indices,
+      GenerationState& state,
+      DeviceLogits& logits) const {
+    (void)token_batch; (void)slot_indices; (void)state; (void)logits;
+    throw std::runtime_error("indexed decode is not supported by this backend");
+  }
+  virtual void forward_varlen_async(
+      const VarlenForwardBatch& batch,
+      GenerationState& state,
+      DeviceLogits& logits) const {
+    (void)batch; (void)state; (void)logits;
+    throw std::runtime_error("varlen forward is not supported by this backend");
+  }
+  virtual void append_state_row_zero(
+      GenerationState& dst, int dst_row,
+      std::vector<DeviceCopy>& out) const {
+    (void)dst; (void)dst_row; (void)out;
+    throw std::runtime_error("state row zero is not supported by this backend");
+  }
   virtual void copy_state_slice(
       const GenerationState& src,
       int src_offset,
@@ -218,8 +285,33 @@ class IModelBackend {
     run_device_copies_serially(phases);
   }
   virtual PrefillCapacity query_prefill_capacity(int prefill_chunk_size) const = 0;
+  virtual WorkspaceFootprint workspace_footprint(const std::shared_ptr<void>&) const {
+    return {};
+  }
 
   virtual int vocab_size() const = 0;
+  virtual int hidden_size() const { return 0; }
+  virtual int num_layers() const { return 0; }
+  virtual const half* raw_embedding_table_gpu() const {
+    throw std::runtime_error("raw GPU embedding table is not supported by this backend");
+  }
+  virtual const half* ln0_weight_gpu() const {
+    throw std::runtime_error("blocks.0.ln0 GPU weight is not supported by this backend");
+  }
+  virtual const half* ln0_bias_gpu() const {
+    throw std::runtime_error("blocks.0.ln0 GPU bias is not supported by this backend");
+  }
+  virtual void forward_embeds(
+      const half*,
+      int,
+      int,
+      bool,
+      GenerationState&,
+      DeviceLogits&,
+      half* = nullptr,
+      cudaStream_t = nullptr) const {
+    throw std::runtime_error("embedding-input forward is not supported by this backend");
+  }
   virtual const std::string& model_path() const = 0;
   virtual const std::string& model_name() const = 0;
   virtual std::string runtime_identity() const { return model_path(); }
@@ -254,6 +346,25 @@ class ModelBackend final : public IModelBackend {
       const std::vector<int64_t>& token_batch,
       GenerationState& state,
       DeviceLogits& logits) const override;
+  void forward_decode_async(
+      const std::vector<int64_t>& token_batch,
+      GenerationState& state,
+      DeviceLogits& logits) const override;
+  void sync_decode(const DeviceLogits& logits) const override;
+  cudaStream_t decode_stream(const DeviceLogits& logits) const override;
+  bool supports_varlen_forward() const override;
+  void forward_decode_indexed_async(
+      const std::vector<int64_t>& token_batch,
+      const std::vector<int32_t>& slot_indices,
+      GenerationState& state,
+      DeviceLogits& logits) const override;
+  void forward_varlen_async(
+      const VarlenForwardBatch& batch,
+      GenerationState& state,
+      DeviceLogits& logits) const override;
+  void append_state_row_zero(
+      GenerationState& dst, int dst_row,
+      std::vector<DeviceCopy>& out) const override;
   void copy_state_slice(
       const GenerationState& src,
       int src_offset,
@@ -272,8 +383,23 @@ class ModelBackend final : public IModelBackend {
       std::vector<DeviceCopy>& out) const override;
   void run_device_copies(const std::vector<std::vector<DeviceCopy>>& phases) const override;
   PrefillCapacity query_prefill_capacity(int prefill_chunk_size) const override;
+  WorkspaceFootprint workspace_footprint(const std::shared_ptr<void>& workspace) const override;
 
   int vocab_size() const override;
+  int hidden_size() const override;
+  int num_layers() const override;
+  const half* raw_embedding_table_gpu() const override;
+  const half* ln0_weight_gpu() const override;
+  const half* ln0_bias_gpu() const override;
+  void forward_embeds(
+      const half* d_embeds,
+      int batch_size,
+      int seq_len,
+      bool apply_ln0,
+      GenerationState& state,
+      DeviceLogits& logits,
+      half* d_hidden_out = nullptr,
+      cudaStream_t stream = nullptr) const override;
   const std::string& model_path() const override;
   const std::string& model_name() const override;
   std::string runtime_identity() const override;

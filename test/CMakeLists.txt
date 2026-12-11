@@ -36,6 +36,12 @@ set_tests_properties(rwkv_prefix_cache_index_test PROPERTIES SKIP_RETURN_CODE 77
 rwkv_add_unit_test(rwkv_continuous_batching_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/continuous_batching_test.cpp)
 set_tests_properties(rwkv_continuous_batching_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
+rwkv_add_unit_test(rwkv_varlen_parity_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/varlen_parity_test.cpp)
+set_tests_properties(rwkv_varlen_parity_test PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_embed_forward_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/embed_forward_test.cpp)
+set_tests_properties(rwkv_embed_forward_test PROPERTIES SKIP_RETURN_CODE 77)
+
 # MiSS inference adapter unit tests
 rwkv_add_unit_test(rwkv_miss_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/miss_test.cpp)
 set_tests_properties(rwkv_miss_test PROPERTIES SKIP_RETURN_CODE 77)
