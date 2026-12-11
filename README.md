@@ -17,7 +17,30 @@
 
 ## Quick Start
 
-### 1. Prerequisites & Build
+### Option A: Download Pre-built Release (Recommended, No Build Required)
+
+Grab the latest Windows or Linux x64 archive from **[GitHub Releases](https://github.com/Nice0o0/RWKV-Infer4CUDA/releases)** — each package bundles `rwkv_infer_server`, `rwkv_cli`, `rwkv_quantize`, the RWKV World vocab (`rwkv_vocab_v20230424.txt`), and all required CUDA / runtime shared libraries (`sm_75`–`sm_120`, RTX 20 / 30 / 40 / 50 / A100 / H100 / B200). Unzip and run directly:
+
+**Windows (PowerShell):**
+
+```powershell
+$env:RWKV_CUDA_GRAPH = "1"
+.\rwkv_infer_server.exe `
+  --model-path C:\path\to\rwkv7-g1m-2.9b.pth `
+  --vocab-path .\rwkv_vocab_v20230424.txt `
+  --host 127.0.0.1 --port 8000
+```
+
+**Linux (Bash):**
+
+```bash
+RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
+  --model-path /path/to/rwkv7-g1m-2.9b.pth \
+  --vocab-path ./rwkv_vocab_v20230424.txt \
+  --host 127.0.0.1 --port 8000
+```
+
+### Option B: Build from Source
 
 - **Toolchain**: CMake >= 3.24, C++17 compiler (MSVC 2022 / GCC / Clang), CUDA Toolkit >= 12.x (`sm_80+` recommended)
 - **Libraries**: `sqlite3`, `jsoncpp`, `openssl`, `zlib`, and optional `drogon` (for the OpenAI HTTP server; automatically resolved via `vcpkg.json` on Windows)
@@ -40,13 +63,13 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="nativ
 cmake --build build -j
 ```
 
-### 2. Offline W8A16 Quantization (Optional)
+### Offline W8A16 Quantization (Optional)
 
 ```powershell
-.\build\Release\rwkv_quantize.exe --input model.pth --output model_w8.rwkvq
+.\rwkv_quantize.exe model.pth model_w8.rwkvq
 ```
 
-### 3. Launch OpenAI-Compatible HTTP Server
+### Launch OpenAI-Compatible HTTP Server
 
 ```powershell
 $env:RWKV_CUDA_GRAPH = "1"

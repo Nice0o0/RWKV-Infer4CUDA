@@ -6,6 +6,7 @@ out/
 dist/
 vcpkg_installed/
 .vcpkg-cache/
+third_party/
 
 # IDE & OS
 .vscode/

@@ -17,7 +17,30 @@
 
 ## 快速开始
 
-### 1. 环境依赖与编译
+### 方式一：直接下载预编译包（推荐，免编译）
+
+从 **[GitHub Releases](https://github.com/Nice0o0/RWKV-Infer4CUDA/releases)** 下载对应平台的压缩包（Windows `.zip` / Linux `.tar.gz`）——已内置 `rwkv_infer_server`、`rwkv_cli`、`rwkv_quantize`、词表文件（`rwkv_vocab_v20230424.txt`）以及全部 CUDA 与运行时动态库（覆盖 `sm_75`–`sm_120`，RTX 20 / 30 / 40 / 50 / A100 / H100 / B200）。解压后直接启动：
+
+**Windows (PowerShell)：**
+
+```powershell
+$env:RWKV_CUDA_GRAPH = "1"
+.\rwkv_infer_server.exe `
+  --model-path C:\path\to\rwkv7-g1m-2.9b.pth `
+  --vocab-path .\rwkv_vocab_v20230424.txt `
+  --host 127.0.0.1 --port 8000
+```
+
+**Linux (Bash)：**
+
+```bash
+RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
+  --model-path /path/to/rwkv7-g1m-2.9b.pth \
+  --vocab-path ./rwkv_vocab_v20230424.txt \
+  --host 127.0.0.1 --port 8000
+```
+
+### 方式二：从源码编译
 
 - **基础工具**：CMake >= 3.24、C++17 编译器（MSVC 2022 / GCC / Clang）、CUDA Toolkit >= 12.x（推荐 `sm_80` 及以上显卡）
 - **C++ 依赖**：`sqlite3`、`jsoncpp`、`openssl`、`zlib`，以及可选的 `drogon`（用于构建 OpenAI HTTP Server，Windows 下可通过根目录 `vcpkg.json` 自动拉取）
@@ -40,13 +63,13 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="nativ
 cmake --build build -j
 ```
 
-### 2. 离线 W8A16 量化（可选）
+### 离线 W8A16 量化（可选）
 
 ```powershell
-.\build\Release\rwkv_quantize.exe --input model.pth --output model_w8.rwkvq
+.\rwkv_quantize.exe model.pth model_w8.rwkvq
 ```
 
-### 3. 启动 OpenAI 兼容 HTTP Server
+### 启动 OpenAI 兼容 HTTP Server
 
 ```powershell
 $env:RWKV_CUDA_GRAPH = "1"
