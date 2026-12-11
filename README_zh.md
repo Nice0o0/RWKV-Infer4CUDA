@@ -1,11 +1,11 @@
 <div align="center">
   <h1>RWKV-Infer4CUDA</h1>
-  <p><strong>面向现代 NVIDIA GPU（Ampere <code>sm_80</code> ~ Blackwell <code>sm_120</code>）的独立高性能 RWKV-7 CUDA 推理引擎与 OpenAI 兼容服务</strong></p>
+  <p><strong>面向 NVIDIA GPU（Turing <code>sm_75</code> ~ Blackwell <code>sm_120</code>）的独立高性能 RWKV-7 CUDA 推理引擎与 OpenAI 兼容服务</strong></p>
 
   ![CI](https://img.shields.io/badge/CI-passing-2EA44F?logo=githubactions&logoColor=white)
   ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
   ![CUDA](https://img.shields.io/badge/CUDA-12.x%20%C2%B7%2013.x-76B900?logo=nvidia&logoColor=white)
-  ![SM](https://img.shields.io/badge/SM-80%20%C2%B7%2086%20%C2%B7%2089%20%C2%B7%2090%20%C2%B7%20120-76B900?logo=nvidia&logoColor=white)
+  ![SM](https://img.shields.io/badge/SM-75%20%C2%B7%2080%20%C2%B7%2086%20%C2%B7%2089%20%C2%B7%2090%20%C2%B7%20100%20%C2%B7%20120-76B900?logo=nvidia&logoColor=white)
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 </div>
 
@@ -42,13 +42,13 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
 
 ### 方式二：从源码编译
 
-- **基础工具**：CMake >= 3.24、C++17 编译器（MSVC 2022 / GCC / Clang）、CUDA Toolkit >= 12.x（推荐 `sm_80` 及以上显卡）
+- **基础工具**：CMake >= 3.24、C++17 编译器（MSVC 2022 / GCC / Clang）、CUDA Toolkit >= 12.x（支持 `sm_75+`，推荐 `sm_80+` 启用 Tensor Core 加速路径）
 - **C++ 依赖**：`sqlite3`、`jsoncpp`、`openssl`、`zlib`，以及可选的 `drogon`（用于构建 OpenAI HTTP Server，Windows 下可通过根目录 `vcpkg.json` 自动拉取）
 
 **Windows (Visual Studio 2022 + vcpkg)：**
 
 ```powershell
-# 将 120 替换为你的显卡架构：RTX 30=86, RTX 40=89, RTX 50=120, A100=80, H100=90（或 "80;86;89;90;120"）
+# 将 120 替换为你的显卡架构：RTX 20=75, RTX 30=86, RTX 40=89, RTX 50=120, A100=80, H100=90（或 "75;80;86;89;90;100;120"）
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
   -DCMAKE_TOOLCHAIN_FILE=G:/vcpkg/scripts/buildsystems/vcpkg.cmake `
   -DCMAKE_CUDA_ARCHITECTURES=120

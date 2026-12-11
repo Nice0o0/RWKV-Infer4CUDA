@@ -5,13 +5,13 @@
   ![CI](https://img.shields.io/badge/CI-passing-2EA44F?logo=githubactions&logoColor=white)
   ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
   ![CUDA](https://img.shields.io/badge/CUDA-12.x%20%C2%B7%2013.x-76B900?logo=nvidia&logoColor=white)
-  ![SM](https://img.shields.io/badge/SM-80%20%C2%B7%2086%20%C2%B7%2089%20%C2%B7%2090%20%C2%B7%20120-76B900?logo=nvidia&logoColor=white)
+  ![SM](https://img.shields.io/badge/SM-75%20%C2%B7%2080%20%C2%B7%2086%20%C2%B7%2089%20%C2%B7%2090%20%C2%B7%20100%20%C2%B7%20120-76B900?logo=nvidia&logoColor=white)
   [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 </div>
 
 [中文说明](README_zh.md)
 
-**RWKV-Infer4CUDA** is a lightweight, standalone CUDA inference engine and OpenAI-compatible serving stack built specifically for **RWKV-7** on modern NVIDIA GPUs (Ampere `sm_80` through Blackwell `sm_120`). It delivers FP16 / W8A16 / SB6 (4–6 bit) quantized CUDA kernels, a reusable C++ library (`rwkv::backend`), a streaming CLI, and a Drogon-based HTTP server featuring continuous batching, VRAM/RAM prefix caching, SQLite session state persistence, and hot-swappable MiSS/NoRA inference adapters.
+**RWKV-Infer4CUDA** is a lightweight, standalone CUDA inference engine and OpenAI-compatible serving stack built specifically for **RWKV-7** on NVIDIA GPUs (Turing `sm_75` through Blackwell `sm_120`, with Ampere `sm_80+` Tensor Core fast paths). It delivers FP16 / W8A16 / SB6 (4–6 bit) quantized CUDA kernels, a reusable C++ library (`rwkv::backend`), a streaming CLI, and a Drogon-based HTTP server featuring continuous batching, VRAM/RAM prefix caching, SQLite session state persistence, and hot-swappable MiSS/NoRA inference adapters.
 
 ---
 
@@ -42,13 +42,13 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
 
 ### Option B: Build from Source
 
-- **Toolchain**: CMake >= 3.24, C++17 compiler (MSVC 2022 / GCC / Clang), CUDA Toolkit >= 12.x (`sm_80+` recommended)
+- **Toolchain**: CMake >= 3.24, C++17 compiler (MSVC 2022 / GCC / Clang), CUDA Toolkit >= 12.x (`sm_75+`, `sm_80+` recommended for Tensor Core fast paths)
 - **Libraries**: `sqlite3`, `jsoncpp`, `openssl`, `zlib`, and optional `drogon` (for the OpenAI HTTP server; automatically resolved via `vcpkg.json` on Windows)
 
 **Windows (Visual Studio 2022 + vcpkg):**
 
 ```powershell
-# Replace 120 with your GPU arch: RTX 30=86, RTX 40=89, RTX 50=120, A100=80, H100=90 (or "80;86;89;90;120")
+# Replace 120 with your GPU arch: RTX 20=75, RTX 30=86, RTX 40=89, RTX 50=120, A100=80, H100=90 (or "75;80;86;89;90;100;120")
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
   -DCMAKE_TOOLCHAIN_FILE=G:/vcpkg/scripts/buildsystems/vcpkg.cmake `
   -DCMAKE_CUDA_ARCHITECTURES=120
