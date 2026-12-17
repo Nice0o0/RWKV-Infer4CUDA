@@ -114,35 +114,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 ---
 
-## 性能评测与提升
 
-在 **NVIDIA GeForce RTX 5070 Ti Laptop GPU（12 GB GDDR7, `sm_120`）** 上，按统一 HTTP 批处理评测协议（`RWKV_CUDA_GRAPH=1`、关闭前缀缓存、`max_tokens=64`、`/v1/batch/completions`），实测对比 **RWKV-Infer4CUDA** 与上游官方 **rwkv_lightning_cuda v1.8.16**：
-
-- **RWKV-7 2.9B W8A16**：端到端吞吐最高提升 **+54.9%**（`bsz=32` 纯 Decode **3,513.1 tok/s**，较上游 **+65.4%**）；`bsz=1` 延迟降低 **23.9%**；`bsz=128` 端到端达 **3,801.3 tok/s**（纯 Decode **4,503.2 tok/s**）。
-- **RWKV-7 7.2B W8A16**：`bsz=32` 端到端吞吐提升 **+36.7%**（纯 Decode **1,644.0 tok/s**，**+42.8%**）；12 GB 显存满载 `bsz=60` 端到端 **1,666.0 tok/s**（纯 Decode **2,025.8 tok/s**）。
-- **RWKV-7 2.9B BF16/FP16**：全批大小端到端吞吐提升 **+6.1% ~ +33.1%**，`bsz=128` 达 **4,078.0 tok/s**（纯 Decode **4,860.8 tok/s**），`bsz=1` 流式 TTFT 降低 **41.5%**。
-
-上述收益来自基于 Nsight Compute 瓶颈剖析的多轮底层 CUDA 优化：单核常驻状态 **Chunkwise DPLR Tensor Core WKV-7** Prefill 引擎（`C=16`，块中点中心化 TF32 `mma.m16n8k8` + FP16 `ldmatrix`/`mma.m16n8k16`，单核较标量核提速最高 **2.17×** 且相对 FP64 误差低 3×）、W8A16 零 Bank Conflict SMEM Swizzle、专用 `bm32_bn128` MMA 核消除 `M=32` 50% 行浪费、256 线程 3-stage `bm128` Prefill 流水线、WKV-7 `one_cp` 16B 状态向量化（寄存器压半）、95.5% Occupancy 的 `uint4` FP16 GEMV，以及单遍寄存器缓存 `LayerNorm + TokenShift`。
-
-![Throughput comparison 2.9B W8A16](assets/throughput_2p9b_w8a16.png)
-![E2E latency comparison 2.9B W8A16](assets/latency_2p9b_w8a16.png)
-![Throughput comparison 7.2B W8A16](assets/throughput_7p2b_w8a16.png)
-
-### 关键点位对比摘要（RWKV-Infer4CUDA / rwkv_lightning_cuda v1.8.16）
-
-| 模型 / 精度 | Batch | 端到端延迟 (s) ↓ | 端到端吞吐 (tok/s) ↑ | 纯 Decode (tok/s) ↑ | 端到端吞吐提升 ↑ |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **2.9B W8A16** | 1 | **0.333** / 0.437 | **192.5** / 146.5 | **201.7** / 152.1 | **+31.4%** |
-| **2.9B W8A16** | 8 | **0.513** / 0.794 | **997.2** / 644.6 | **1,098.4** / 687.0 | **+54.7%** |
-| **2.9B W8A16** | 32 | **0.698** / 1.082 | **2,932.9** / 1,893.4 | **3,513.1** / 2,123.5 | **+54.9%** |
-| **2.9B W8A16** | 128 | **2.155** / 2.368 | **3,801.3** / 3,459.2 | **4,503.2** / 4,086.1 | **+9.9%** |
-| **7.2B W8A16** | 1 | **0.669** / 0.762 | **95.7** / 84.0 | **98.9** / 86.5 | **+13.9%** |
-| **7.2B W8A16** | 32 | **1.479** / 2.022 | **1,384.6** / 1,013.1 | **1,644.0** / 1,151.5 | **+36.7%** |
-| **7.2B W8A16** | 60 | **2.305** / 2.634 | **1,666.0** / 1,457.8 | **2,025.8** / 1,742.0 | **+14.3%** |
-| **2.9B FP16** | 8 | **0.717** / 0.954 | **713.9** / 536.5 | **749.9** / 557.4 | **+33.1%** |
-| **2.9B FP16** | 128 | **2.009** / 2.131 | **4,078.0** / 3,844.2 | **4,860.8** / 4,530.0 | **+6.1%** |
-
-完整三模型逐批表格、TTFT 对比图、测试条件与原始数据见 **[docs/benchmark.zh-CN.md](docs/benchmark.zh-CN.md)** 与 [docs/benchmark_rtx5070ti.json](docs/benchmark_rtx5070ti.json)。
+测试条件与原始数据见 [docs/benchmark_rtx5070ti.json](docs/benchmark_rtx5070ti.json)。
 
 ---
 
