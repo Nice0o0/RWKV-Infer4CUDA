@@ -84,7 +84,6 @@ Python 负责 AW/LS 参数搜索，C++ `rwkv_quantize --format w4a16_asym` 或
 没有第二套 C++ 参数搜索器。默认 W4 保护 layer 0 的 attention output 为 BF16，
 W6 默认量化全部目标投影；Embedding 和 LoRA 保持浮点。
 
-`rwkv_sb6_kernels_test` 覆盖位平面、元数据、GEMV、寄存器 MMA、不规则尺寸、split-K、
+`rwkv_sb6_kernels_test` 覆盖位平面、元数据、MTP 词表行聚合（`rwkv7_asym_gather_rows_launch`）、GEMV、寄存器 MMA、不规则尺寸、split-K、
 双流和 Graph；`rwkv_quantized_model_test` 使用非零两层模型，将实际压缩推理与
-独立展开的 FP16 模型比较。Python 测试覆盖加权最小二乘、投影后误差、尾部、
-原生归档往返及退役格式拒绝。HIP 尚未实现 SB6，并在加载时明确报错。
+独立展开的 FP16 模型比较。

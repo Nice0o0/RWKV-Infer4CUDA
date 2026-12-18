@@ -33,17 +33,39 @@ python tools/calibration/export_calibrated.py \
   --export model.sb6_w4.rwkvq
 # For SB6 W6 use --default w6a16_asym and separate output paths.
 
-build/rwkv_lighting_cuda --model-path model.sb6_w4.rwkvq \
+build/rwkv_infer_server --model-path model.sb6_w4.rwkvq \
   --vocab-path assets/rwkv_vocab_v20230424.txt
 ```
 
 The backend detects the archive format automatically and retains packed weights
 on device. CUDA W8 uses its existing tuning cache; SB6 uses deterministic shape
-selection. HIP accepts W8 only; see [HIP support](../hip/QUANTIZATION.md).
+selection and also supports MTP draft head row gather (`rwkv7_asym_gather_rows_launch`).
 Keep the generated `.rwkvq.source.json` beside each model for adapter identity.
-The Launcher exposes the three formats; SB6 export requires an already prepared
-`manifest.json`. Offline calibration is described in the
-[calibration guide](../tools/calibration/README.md).
+
+### One-step inline adapter merge and quantization
+
+`rwkv_quantize` can merge a trained MiSS or NoRA adapter directly in memory per
+tensor and quantize to W8A16 `.rwkvq` in one pass, without writing an
+intermediate merged `.pth`:
+
+```bash
+# NoRA adapter (auto-detects method from embedded manifest):
+build/rwkv_quantize \
+  --adapter /path/to/nora/adapter-final.pth --method nora --threads 16 \
+  model.pth model.nora.w8a16.rwkvq
+
+# MiSS adapter with explicit scale override:
+build/rwkv_quantize \
+  --adapter /path/to/miss/adapter-final.pth --method miss --scale 1.0 --threads 16 \
+  model.pth model.miss.w8a16.rwkvq
+```
+
+- `--adapter ADAPTER.pth|DIR`: exported `adapter-final.pth`, legacy directory (`adapter.pth` + `adapter.json`), or embedded `training.pth` checkpoint. Verifies the exact unquantized base SHA-256 fingerprint before quantizing.
+- `--method auto|miss|nora`: adapter method (default `auto`, case-insensitive; requires `--adapter`).
+- `--scale FLOAT`: finite scale override (defaults to the adapter's embedded scale; requires `--adapter`).
+- `--threads N`: OpenMP worker threads in `[1, 1024]` (requires `1` if built without OpenMP).
+- `--adapter` cannot be combined with `--calibrated` (for SB6 W4/W6, merge the adapter into the base `.pth` before offline calibration).
+- Inline-merged `.rwkvq` outputs omit `.rwkvq.source.json` (and remove any stale sidecar) so adapters trained on the unmodified base cannot attach to the merged weights.
 
 ## Format and compatibility
 

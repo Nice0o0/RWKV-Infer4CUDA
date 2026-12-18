@@ -63,11 +63,17 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="nativ
 cmake --build build -j
 ```
 
-### Offline W8A16 Quantization (Optional)
+### Offline W8A16 Quantization & Inline Adapter Merge (Optional)
 
 ```powershell
+# Standard per-row W8A16 export:
 .\rwkv_quantize.exe model.pth model_w8.rwkvq
+
+# One-step inline MiSS / NoRA adapter merge + W8A16 export:
+.\rwkv_quantize.exe --adapter path\to\adapter-final.pth --method auto --threads 16 model.pth model_merged_w8.rwkvq
 ```
+
+See [quant/README.md](quant/README.md) for W8A16 / SB6 W4/W6 and inline PEFT merge options.
 
 ### Launch OpenAI-Compatible HTTP Server
 
@@ -93,7 +99,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   }'
 ```
 
-See [docs/http-api.md](docs/http-api.md) for the full HTTP API specification.
+See [docs/http-api.md](docs/http-api.md) for the full HTTP API specification (including `POST /v1/score` and `logprobs: true`) and [docs/mtp.md](docs/mtp.md) for native CUDA MTP speculative decoding (`--mtp-path`, `--mtp-k`, `--mtp-max-batch-size`).
 
 ### 4. Streaming CLI, Benchmarks & Tests
 
@@ -108,7 +114,7 @@ See [docs/http-api.md](docs/http-api.md) for the full HTTP API specification.
 $env:RWKV_CUDA_GRAPH = "1"
 .\build\Release\rwkv_model_bench.exe path\to\model_w8.rwkvq --batches 1,8,32,64 --prefill-tokens 128,512
 
-# Run all 19 unit tests
+# Run all unit tests
 ctest --test-dir build -C Release --output-on-failure
 ```
 
@@ -132,8 +138,10 @@ ctest --test-dir build -C Release --output-on-failure
 - **Modular RWKV-7 CUDA Kernels** ([cuda/modeling_rwkv7/kernels/](cuda/modeling_rwkv7/kernels/))
   - **Linear & Low-Rank** (`linear/projection.cu`): fused multi-group Tensor Core (`mma.m16n8k16`) low-rank projections (`att_lowrank` + `att_lowrank_out` with fused `tanh`/`sigmoid`/`vres_gate`), 16B `uint4` `exact`/`exact4` FP16 GEMV, and cuBLASLt dispatch;
   - **Normalization & Mixing** (`normalization/layer_norm.cu`, `mixing/sparse_ffn.cu`, `mixing/time_channel_mix.cu`): unified single-pass register-cached `uint4` `LayerNorm + TokenShift` (`C=1024/2048/2560/4096`), coalesced sparse Cmix (`no-fc`) including dedicated `C_TILE=2560` kernel & measured per-layer sparsity routing for 2.9B/7.2B.
+- **Native CUDA MTP Speculative Decoding** ([cuda/modeling_rwkv7/mtp/](cuda/modeling_rwkv7/mtp/), [docs/mtp.md](docs/mtp.md))
+  - Native sliding-window GQA (`pack_qkv` + RoPE + `window_softmax` + `gated_output`), `SavePrefixes` WKV state snapshotting, and batched verification up to `B=128` across FP16, W8A16, and SB6 W4/W6 heads.
 - **Serving & Library Capabilities**
-  - OpenAI-compatible HTTP server (`/v1/chat/completions`, `/v1/batch/completions`, `/v1/models`, `/state/*`), continuous batching, VRAM/RAM prefix caching, SQLite state persistence, dynamic model switching, and MiSS/NoRA inference adapters.
+  - OpenAI-compatible HTTP server (`/v1/chat/completions`, `/v1/batch/completions` with `logprobs`, `/v1/score`, `/v1/models`, `/state/*`), continuous batching with MTP speculative decoding, VRAM/RAM prefix caching, SQLite state persistence, dynamic model switching, MiSS/NoRA runtime inference adapters, and one-step `rwkv_quantize --adapter` inline PEFT merge.
 
 ---
 
@@ -161,8 +169,8 @@ RWKV-Infer4CUDA/
 │   ├── server/                 # OpenAI HTTP routes, state cache, model router
 │   └── app/server_main.cpp     # OpenAI HTTP server entrypoint
 ├── tools/                      # cli_main (rwkv_cli), quantize (rwkv_quantize), bench & validation tools
-├── test/                       # 19 inference & CUDA kernel unit tests
-└── docs/                       # Benchmarks, HTTP API & continuous batching docs
+├── test/                       # Inference & CUDA kernel unit tests
+└── docs/                       # Benchmarks, HTTP API, MTP & continuous batching docs
 ```
 
 ### Integrating as a C++ Library

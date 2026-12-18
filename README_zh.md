@@ -63,11 +63,17 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES="nativ
 cmake --build build -j
 ```
 
-### 离线 W8A16 量化（可选）
+### 离线 W8A16 量化与适配器一步合模（可选）
 
 ```powershell
+# 标准逐行 W8A16 导出：
 .\rwkv_quantize.exe model.pth model_w8.rwkvq
+
+# 一步内联融合 MiSS / NoRA 适配器并导出 W8A16：
+.\rwkv_quantize.exe --adapter path\to\adapter-final.pth --method auto --threads 16 model.pth model_merged_w8.rwkvq
 ```
+
+详见 [quant/README.zh-CN.md](quant/README.zh-CN.md)。
 
 ### 启动 OpenAI 兼容 HTTP Server
 
@@ -93,7 +99,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   }'
 ```
 
-更多接口文档见 [docs/http-api.zh-CN.md](docs/http-api.zh-CN.md) 与 [docs/continuous-batching.zh-CN.md](docs/continuous-batching.zh-CN.md)。
+更多文档见 [docs/http-api.zh-CN.md](docs/http-api.zh-CN.md)（含 `POST /v1/score` 与 `logprobs: true`）、[docs/mtp.zh-CN.md](docs/mtp.zh-CN.md)（原生 CUDA MTP 投机解码 `--mtp-path` / `--mtp-k` / `--mtp-max-batch-size`）与 [docs/continuous-batching.zh-CN.md](docs/continuous-batching.zh-CN.md)。
 
 ### 4. 命令行流式推理 & 压测
 
@@ -108,7 +114,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
 $env:RWKV_CUDA_GRAPH = "1"
 .\build\Release\rwkv_model_bench.exe path\to\model_w8.rwkvq --batches 1,8,32,64 --prefill-tokens 128,512
 
-# 运行全部 19 项单元测试
+# 运行全部单元测试
 ctest --test-dir build -C Release --output-on-failure
 ```
 
@@ -132,9 +138,11 @@ ctest --test-dir build -C Release --output-on-failure
 - **模块化 RWKV-7 CUDA 算子**（[cuda/modeling_rwkv7/kernels/](cuda/modeling_rwkv7/kernels/)）
   - **线性与低秩投影**（`linear/projection.cu`）：多组融合 Tensor Core（`mma.m16n8k16`）低秩投影（`att_lowrank` 与融合 `tanh`/`sigmoid`/`vres_gate` 的 `att_lowrank_out`）、`exact`/`exact4` 16B `uint4` 向量化 GEMV 与 cuBLASLt 路径；
   - **归一化与混合**（`normalization/layer_norm.cu`、`mixing/sparse_ffn.cu`、`mixing/time_channel_mix.cu`）：`C=1024/2048/2560/4096` 单遍寄存器缓存 `LayerNorm + TokenShift`，以及面向 2.9B/7.2B 的 `C_TILE=2560` 专用稀疏 Cmix（`no-fc`）核与分层稀疏路由。
+- **原生 CUDA MTP 投机解码**（[cuda/modeling_rwkv7/mtp/](cuda/modeling_rwkv7/mtp/)、[docs/mtp.zh-CN.md](docs/mtp.zh-CN.md)）
+  - 原生滑窗 GQA 注意力（`pack_qkv` + RoPE + `window_softmax` + `gated_output`）、`SavePrefixes` WKV 前缀状态快照与最高 `B=128` 批量投机验证，支持 FP16 / W8A16 / SB6 W4/W6 输出头。
 - **推理服务与 C++ 库能力**
-  - OpenAI 兼容 HTTP 接口（`/v1/chat/completions`、`/v1/batch/completions`、`/v1/models`、`/state/*`）；
-  - Continuous Batching、VRAM/RAM Prefix Cache、SQLite Session 状态持久化、动态模型切换与 MiSS/NoRA 推理适配器支持。
+  - OpenAI 兼容 HTTP 接口（`/v1/chat/completions`、支持 `logprobs` 的 `/v1/batch/completions`、`/v1/score`、`/v1/models`、`/state/*`）；
+  - Continuous Batching（含 MTP 投机解码调度）、VRAM/RAM Prefix Cache、SQLite Session 状态持久化、动态模型切换、MiSS/NoRA 推理适配器以及 `rwkv_quantize --adapter` 一步合模量化。
 
 ---
 
@@ -162,8 +170,8 @@ RWKV-Infer4CUDA/
 │   ├── server/                 # OpenAI 兼容 HTTP 路由、State Cache、Model Router
 │   └── app/server_main.cpp     # OpenAI HTTP Server 入口
 ├── tools/                      # cli_main (rwkv_cli), quantize (rwkv_quantize) 及压测/验证工具
-├── test/                       # 推理引擎与 CUDA 算子单元测试 (19 项)
-└── docs/                       # 评测报告、HTTP API 与 Continuous Batching 文档
+├── test/                       # 推理引擎与 CUDA 算子单元测试
+└── docs/                       # 评测报告、HTTP API、MTP 与 Continuous Batching 文档
 ```
 
 ### 作为 C++ 推理库集成

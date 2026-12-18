@@ -65,20 +65,53 @@ void sampling() {
     const auto values = out.get();
     for (int b = 0; b < B; ++b) require(values[b] == V-1-b, "sampling last time step / scratch stride");
   }
+  {
+    constexpr int B = 3, V = 1024;
+    std::vector<float> host_logits(B * V, -2.0f);
+    host_logits[0 * V + 7] = 1.5f;
+    host_logits[1 * V + 42] = 0.25f;
+    host_logits[2 * V + 100] = 3.0f;
+    Buffer<float> logits(host_logits), result(std::vector<float>(B, -99.0f));
+    Buffer<int> tokens(std::vector<int>{7, 11, 100});
+    std::vector<rwkv_sampling::RowSamplingOptions> h_opts(B);
+    for (int b = 0; b < B; ++b) {
+      h_opts[b] = {};
+      h_opts[b].slot_index = b;
+    }
+    h_opts[0].score_target = -1;   // score sampled token (7)
+    h_opts[1].score_target = 42;   // score explicit target token (42)
+    h_opts[2].score_target = -2;   // disabled
+    Buffer<rwkv_sampling::RowSamplingOptions> d_opts(h_opts);
+    check(rwkv_sampling::score_rows_raw(logits.p, tokens.p, result.p, B, V, d_opts.p, nullptr));
+    const auto scores = result.get();
+    const auto out_toks = tokens.get();
+    require(out_toks[1] == 42, "score_rows explicit target overwrite");
+    require(scores[2] == -99.0f, "score_rows disabled row untouched");
+    for (int b : {0, 1}) {
+      const int id = b == 0 ? 7 : 42;
+      double m = -1e30;
+      for (int j = 0; j < V; ++j) m = std::max<double>(m, host_logits[b * V + j]);
+      double sum = 0;
+      for (int j = 0; j < V; ++j) sum += std::exp(host_logits[b * V + j] - m);
+      const float expected = static_cast<float>((host_logits[b * V + id] - m) - std::log(sum));
+      require(std::fabs(scores[b] - expected) < 1e-4f, "score_rows log-softmax mismatch");
+    }
+  }
 }
 void wkv(int B, int T) {
   constexpr int H = 2, C = H*64;
   const auto input = pattern(std::size_t(B)*T*C);
   const auto initial = pattern(std::size_t(B)*H*64*64, 0.001f);
   Buffer<half> x(input), state(initial), reference_state(initial), y(input.size()), reference_y(input.size());
+  Buffer<half> value(pattern(input.size(), 0.035f));
   Buffer<int> elapsed(std::vector<int>(B, 0));
-  rwkv7_wkv_fp16_seq_launch(nullptr,B,T,C,H,state.p,x.p,x.p,x.p,x.p,x.p,x.p,y.p,elapsed.p);
+  rwkv7_wkv_fp16_seq_launch(nullptr,B,T,C,H,state.p,x.p,x.p,x.p,value.p,x.p,x.p,y.p,elapsed.p);
   // Independent sequence/decode launches must give the same recurrence.
   for (int b = 0; b < B; ++b) for (int t = 0; t < T; ++t) {
     elapsed.set(std::vector<int>(B, t));
     const auto offset = (std::size_t(b)*T+t)*C;
     rwkv7_wkv_fp16_one_launch(nullptr,1,C,H,reference_state.p+std::size_t(b)*H*64*64,
-        x.p+offset,x.p+offset,x.p+offset,x.p+offset,x.p+offset,x.p+offset,reference_y.p+offset,elapsed.p);
+        x.p+offset,x.p+offset,x.p+offset,value.p+offset,x.p+offset,x.p+offset,reference_y.p+offset,elapsed.p);
   }
   near(y.get(), reference_y.get(), 0.002f, "FP16 WKV sequence/decode");
   near(state.get(), reference_state.get(), 0.002f, "FP16 WKV state");
@@ -124,6 +157,15 @@ void odd_linear() {
   rwkv7_v3a_linear_wagv_rank_in_f16_launch(nullptr,M,K,N,N,N,N,x.p,x.p,x.p,x.p,w.p,w.p,w.p,w.p,
       y.p,y1.p,y2.p,y3.p);
   for (auto output : {&y,&y1,&y2,&y3}) near(output->get(),ref.get(),0.002f,"odd K rank projection");
+}
+void sliced_exact_output() {
+  constexpr int M=2,K=128,N=8;
+  Buffer<half> x(pattern(M*K)), w(pattern(N*K)), out(M*N+1), ref(M*N);
+  rwkv7_v3a_linear_f16_orig_launch(nullptr,M,K,N,x.p,w.p,ref.p);
+  rwkv7_v3a_linear_orig_rows_exact_f16_launch(nullptr,M,K,N,x.p,w.p,64,2,true,out.p+1);
+  auto actual=out.get();
+  actual.erase(actual.begin());
+  near(actual,ref.get(),0.002f,"unaligned exact GEMV output");
 }
 template<class T> void state_slices() {
   // Check every destination element, including untouched rows and spare slots.
@@ -224,6 +266,7 @@ void normalization_tiles() {
 }
 void quantized_batch() {
   constexpr int K=320;
+  const bool supports_packed = rwkv7_w8a16_device_info().compute_major >= 8;
   for (int N : {128,192}) for (int M : {1,3,8,24,32,33,64,65,129,257,1024}) {
     Buffer<half> x(std::vector<half>(M*K,__float2half(0.125f))), y(M*N),
         scales(std::vector<half>(N,__float2half(0.125f)));
@@ -231,6 +274,7 @@ void quantized_batch() {
     Buffer<float> workspace(M*N);
     rwkv7_v4_i8_pack_launch(nullptr,q.p,packed.p,N,K);
     for (auto layout : {W8BLayout::NK,W8BLayout::KN,W8BLayout::PackedNK}) {
+      if (layout == W8BLayout::PackedNK && !supports_packed) continue;
       for (int split : {0,1,3,5}) {
         rwkv7_w8a16_linear_launch(nullptr,M,K,N,x.p,
             layout == W8BLayout::PackedNK ? packed.p : q.p,scales.p,layout,
@@ -727,9 +771,9 @@ int main() {
     int count=0; if (cudaGetDeviceCount(&count)!=cudaSuccess || !count) return 77;
     sampling();
     state_slices<std::uint16_t>(); state_slices<float>();
-    for (auto bt : {std::pair<int,int>{1,8},{4,4},{3,3},{65,1},{129,1}}) wkv(bt.first,bt.second);
+    for (auto bt : {std::pair<int,int>{1,8},{4,4},{3,3},{8,1},{65,1},{129,1}}) wkv(bt.first,bt.second);
     sparse(256,512,2); sparse(768,384,2); sparse(512,1024,2);
-    odd_linear(); odd_elementwise(); normalization_tiles(); quantized_batch(); concurrent_linear();
+    odd_linear(); sliced_exact_output(); odd_elementwise(); normalization_tiles(); quantized_batch(); concurrent_linear();
     guard_page_tail_safety();
     std::cout << "kernel safety regressions passed (ptx_audit=ok guard_page_vmm="
               << (CudaVmmApi::instance().available ? "on" : "fallback") << ")\n";

@@ -42,6 +42,14 @@ set_tests_properties(rwkv_varlen_parity_test PROPERTIES SKIP_RETURN_CODE 77)
 rwkv_add_unit_test(rwkv_embed_forward_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/embed_forward_test.cpp)
 set_tests_properties(rwkv_embed_forward_test PROPERTIES SKIP_RETURN_CODE 77)
 
+rwkv_add_unit_test(rwkv_mtp_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/mtp_test.cpp)
+set_tests_properties(rwkv_mtp_test PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME rwkv_mtp_test_k6 COMMAND rwkv_mtp_test --mtp-k 6)
+set_tests_properties(rwkv_mtp_test_k6 PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_mtp_batch_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/mtp_batch_test.cpp)
+set_tests_properties(rwkv_mtp_batch_test PROPERTIES SKIP_RETURN_CODE 77)
+
 # MiSS inference adapter unit tests
 rwkv_add_unit_test(rwkv_miss_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/miss_test.cpp)
 set_tests_properties(rwkv_miss_test PROPERTIES SKIP_RETURN_CODE 77)
@@ -65,3 +73,6 @@ set_tests_properties(rwkv_kernel_safety_test PROPERTIES SKIP_RETURN_CODE 77)
 
 rwkv_add_unit_test(rwkv_quantized_model_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/quantized_model_test.cpp)
 set_tests_properties(rwkv_quantized_model_test PROPERTIES SKIP_RETURN_CODE 77)
+
+rwkv_add_unit_test(rwkv_mtp_attention_test ${CMAKE_CURRENT_SOURCE_DIR}/kernels/mtp_attention_test.cpp)
+set_tests_properties(rwkv_mtp_attention_test PROPERTIES SKIP_RETURN_CODE 77)

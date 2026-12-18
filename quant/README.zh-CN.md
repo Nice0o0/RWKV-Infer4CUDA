@@ -31,14 +31,37 @@ python tools/calibration/export_calibrated.py \
   --export model.sb6_w4.rwkvq
 # W6 改用 --default w6a16_asym，并使用独立输出路径。
 
-build/rwkv_lighting_cuda --model-path model.sb6_w4.rwkvq \
+build/rwkv_infer_server --model-path model.sb6_w4.rwkvq \
   --vocab-path assets/rwkv_vocab_v20230424.txt
 ```
 
-运行时自动识别格式，权重保持压缩。W8 保留原有调优缓存；SB6 按形状选择内核。
-`.rwkvq.source.json` 应与模型放在一起，以便复用来源模型的适配器。
-Launcher 同样只提供这三种格式，SB6 需要填写离线生成的 `manifest.json` 路径。
-详细流程见[校准工具说明](../tools/calibration/README.md)，编码见 [SB6 格式](SB6.md)。
+运行时自动识别格式，权重保持压缩。W8 保留原有调优缓存；SB6 按形状选择内核，并支持
+MTP 草稿头按行反量化聚合（`rwkv7_asym_gather_rows_launch`）。
+`.rwkvq.source.json` 应与模型放在一起，以便复用来源模型的适配器。编码见 [SB6 格式](SB6.md)。
+
+### 一步内联合模与 W8A16 量化
+
+`rwkv_quantize` 支持逐张量在内存中直接合并已训练的 MiSS 或 NoRA 适配器并一次性导出为
+W8A16 `.rwkvq`，无需先落盘一份完整的合模 `.pth`：
+
+```bash
+# NoRA 适配器（自动从内嵌清单识别类型）：
+build/rwkv_quantize \
+  --adapter /path/to/nora/adapter-final.pth --method nora --threads 16 \
+  model.pth model.nora.w8a16.rwkvq
+
+# MiSS 适配器并显式覆盖 scale：
+build/rwkv_quantize \
+  --adapter /path/to/miss/adapter-final.pth --method miss --scale 1.0 --threads 16 \
+  model.pth model.miss.w8a16.rwkvq
+```
+
+- `--adapter ADAPTER.pth|DIR`：接受导出的 `adapter-final.pth`、旧双文件目录（`adapter.pth` + `adapter.json`）或内嵌元数据的 `training.pth` 检查点；合并前严格校验未量化基模的 SHA-256 指纹。
+- `--method auto|miss|nora`：适配器类型（默认 `auto`，不区分大小写；需配合 `--adapter`）。
+- `--scale FLOAT`：覆盖适配器内置 scale 的有限浮点数（默认取适配器内置值；需配合 `--adapter`）。
+- `--threads N`：OpenMP 线程数，范围 `[1, 1024]`（未启用 OpenMP 构建时仅允许 `1`）。
+- `--adapter` 不能与 `--calibrated` 同时使用（导出 SB6 W4/W6 需先合模再执行离线校准）。
+- 一步合模生成的 `.rwkvq` 会**省略** `.rwkvq.source.json`（并清理同名残留 sidecar），防止未修改基模上训练的适配器误挂载到合模权重上。
 
 ## 兼容性与目录
 

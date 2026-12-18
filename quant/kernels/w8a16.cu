@@ -107,8 +107,8 @@ int lookup_tuned_split(int K, int N, W8BLayout layout, int M) {
   };
   thread_local ThreadTuneCache cache;
   const std::uint64_t cur_epoch = g_tuning_epoch.load(std::memory_order_acquire);
-  if (cache.epoch != cur_epoch) {
-    const int dev = current_device();
+  const int dev = current_device();
+  if (cache.epoch != cur_epoch || cache.device != dev) {
     std::lock_guard<std::mutex> lock(g_tuning_mutex);
     cache.entries.clear();
     for (const auto& kv : g_tuning_splits) {
