@@ -1,6 +1,6 @@
 {
   "name": "rwkv-infer4cuda",
-  "version-string": "0.1.0",
+  "version-string": "0.1.1",
   "dependencies": [
     { "name": "drogon", "default-features": false },
     "sqlite3",

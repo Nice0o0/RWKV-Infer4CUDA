@@ -199,6 +199,21 @@ The list response includes RAM/GPU hits, misses, uploads, H2D time, resident
 bytes, and adapter GPU peak bytes. Package format and cache-budget details are
 in the [MiSS guide](../src/miss/README.md).
 
+## Sampling parameters
+
+Generation endpoints (`/v1/chat/completions`, `/v1/batch/completions`, `/state/chat/completions`) follow the [Albatross sampling order](sampling.md). Requests that omit sampling fields use these defaults:
+
+| Field | Default | Behavior |
+|---|---|---|
+| `temperature` | `1.0` | Nonpositive values select greedy decoding; positive values have a floor of `0.2`. |
+| `top_k` | `500` | Apply softmax over the top `K` tokens. Nonpositive `K` uses the full vocabulary. |
+| `top_p` | `0.5` | Keep the shortest descending prefix reaching `P`. Nonpositive `P` selects greedy decoding. |
+| `alpha_presence` | `1.0` | Fixed penalty for any token generated during this decode (never decays). |
+| `alpha_frequency` | `0.1` | Multiplier for the decayed FP16 count, effective from the first occurrence even when `alpha_presence == 0`. |
+| `alpha_decay` | `0.99` | After each draw, multiply all frequency counts by this factor, then increment the sampled token's count. |
+
+Prompt tokens do not contribute to repetition penalties. Send all six sampling fields explicitly if you need to pin custom sampling behavior.
+
 ## Chat completions
 
 OpenAI-style chat endpoint. Use `stream:false` for one JSON response.

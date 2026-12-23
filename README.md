@@ -99,7 +99,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   }'
 ```
 
-See [docs/http-api.md](docs/http-api.md) for the full HTTP API specification (including `POST /v1/score` and `logprobs: true`) and [docs/mtp.md](docs/mtp.md) for native CUDA MTP speculative decoding (`--mtp-path`, `--mtp-k`, `--mtp-max-batch-size`).
+See [docs/http-api.md](docs/http-api.md) for the full HTTP API specification (including `POST /v1/score` and `logprobs: true`), [docs/sampling.md](docs/sampling.md) for Albatross-aligned CUDA sampling, and [docs/mtp.md](docs/mtp.md) for native CUDA MTP speculative decoding (`--mtp-path`, `--mtp-k`, `--mtp-max-batch-size`).
 
 ### 4. Streaming CLI, Benchmarks & Tests
 
@@ -139,7 +139,9 @@ ctest --test-dir build -C Release --output-on-failure
   - **Linear & Low-Rank** (`linear/projection.cu`): fused multi-group Tensor Core (`mma.m16n8k16`) low-rank projections (`att_lowrank` + `att_lowrank_out` with fused `tanh`/`sigmoid`/`vres_gate`), 16B `uint4` `exact`/`exact4` FP16 GEMV, and cuBLASLt dispatch;
   - **Normalization & Mixing** (`normalization/layer_norm.cu`, `mixing/sparse_ffn.cu`, `mixing/time_channel_mix.cu`): unified single-pass register-cached `uint4` `LayerNorm + TokenShift` (`C=1024/2048/2560/4096`), coalesced sparse Cmix (`no-fc`) including dedicated `C_TILE=2560` kernel & measured per-layer sparsity routing for 2.9B/7.2B.
 - **Native CUDA MTP Speculative Decoding** ([cuda/modeling_rwkv7/mtp/](cuda/modeling_rwkv7/mtp/), [docs/mtp.md](docs/mtp.md))
-  - Native sliding-window GQA (`pack_qkv` + RoPE + `window_softmax` + `gated_output`), `SavePrefixes` WKV state snapshotting, and batched verification up to `B=128` across FP16, W8A16, and SB6 W4/W6 heads.
+  - Native sliding-window GQA (`pack_qkv` + RoPE + `window_softmax` + `gated_output`), FP16 WKV delta replay (`1.25 MiB/pos`, `640 MiB` at `B=128, K=3`) with shared draft/prefix scratch, and batched verification up to `B=128` across FP16, W8A16, and SB6 W4/W6 heads.
+- **Albatross-Aligned Standalone CUDA Sampling** ([src/utils/sampling.cu](src/utils/sampling.cu), [docs/sampling.md](docs/sampling.md))
+  - Separate fixed FP16 presence penalty and decaying FP16 frequency counts (`TokenHistory`), exact Albatross sampling order with pinned host staging and zero LibTorch dependency.
 - **Serving & Library Capabilities**
   - OpenAI-compatible HTTP server (`/v1/chat/completions`, `/v1/batch/completions` with `logprobs`, `/v1/score`, `/v1/models`, `/state/*`), continuous batching with MTP speculative decoding, VRAM/RAM prefix caching, SQLite state persistence, dynamic model switching, MiSS/NoRA runtime inference adapters, and one-step `rwkv_quantize --adapter` inline PEFT merge.
 

@@ -260,6 +260,21 @@ curl -sS "${AUTH_HEADER[@]}" -X DELETE "http://127.0.0.1:8000/v1/adapters" \
 
 推理包格式、缓存预算、暂停和恢复行为详见 [MiSS 中文文档](../src/miss/README.zh-CN.md)。
 
+## 采样参数
+
+生成接口（`/v1/chat/completions`、`/v1/batch/completions`、`/state/chat/completions`）遵循 [Albatross 采样顺序](sampling.zh-CN.md)，省略采样字段时采用以下默认值：
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `temperature` | `1.0` | 非正值时贪心解码，正值最低按 `0.2` 计算。 |
+| `top_k` | `500` | 先选得分最高的 `K` 个 token 再计算 softmax；非正值使用全词表。 |
+| `top_p` | `0.5` | 保留累计概率首次达到阈值的最短前缀；非正值时贪心解码。 |
+| `alpha_presence` | `1.0` | 对本次解码已生成过的 token 施加固定惩罚，不随时间衰减。 |
+| `alpha_frequency` | `0.1` | 乘以衰减后的 FP16 出现次数，从首次生成起生效（`alpha_presence = 0` 时也可单独使用）。 |
+| `alpha_decay` | `0.99` | 每步采样后仅将频次计数乘以此值，再给选中 token 加一次计数。 |
+
+提示词不计入重复惩罚。需要固定采样行为的客户端请显式传入全部六个采样字段。
+
 ## 聊天补全
 
 OpenAI 风格的聊天接口。`stream:false` 时返回单个 JSON 响应。

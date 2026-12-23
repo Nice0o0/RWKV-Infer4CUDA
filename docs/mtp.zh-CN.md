@@ -51,7 +51,7 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
 
 - **草稿前向**（[cuda/modeling_rwkv7/mtp/drafter.cu](../cuda/modeling_rwkv7/mtp/drafter.cu)）：深度 0 融合主模型最终归一化输出以及第 9、19 层残差输出；后续深度由上一步草稿隐状态递推。
 - **原生滑窗注意力**（[cuda/modeling_rwkv7/mtp/attention.cu](../cuda/modeling_rwkv7/mtp/attention.cu)）：16 个 Q 头分组共享 4 个 KV 头（`D=128`）、逐头 RMSNorm（`ε=1e-6`）、前 32 维部分 RoPE（基数 `1e6`）、环长 `512+8`，由两次步幅批量 cuBLAS GEMM（`rwkv7_batched_linear_f16_launch`）完成，零 LibTorch / PyTorch 依赖。
-- **批量验证与提交**（[cuda/modeling_rwkv7/mtp/speculative_decode.cu](../cuda/modeling_rwkv7/mtp/speculative_decode.cu)、[cuda/modeling_rwkv7/forward/forward.cu](../cuda/modeling_rwkv7/forward/forward.cu)）：`wkv_fp16_seq_v2_fused_kernel<SavePrefixes=true>` 在 `T = K + 1` 验证过程中保存每步 WKV 状态、shift 与特征 tap，并纳入 CUDA Graph 缓存键隔离。未命中的草稿后缀不写入活动槽，无需反向回滚。
+- **批量验证与 Delta 重放提交**（[cuda/modeling_rwkv7/mtp/speculative_decode.cu](../cuda/modeling_rwkv7/mtp/speculative_decode.cu)、[cuda/modeling_rwkv7/forward/forward.cu](../cuda/modeling_rwkv7/forward/forward.cu)）：FP16 WKV 序列内核在多位置验证时记录已舍入的五组向量（`w、k、v、b、Sa`，每位置仅 `1.25 MiB`；`K=3` 时每序列 `5 MiB`、`B=128` 共 `640 MiB`，较全量矩阵快照 `8 GiB` 大幅降低显存占用），提交时按相同 FP16 FMA 舍入顺序精确重放状态。CUDA Graph 缓存键包含特征、shift 与增量目标地址。草稿块将 KV 环、shift、隐藏状态、token、三路特征与验证前缀打包为单块对齐显存，并在重放结束后于同流复用前缀区作草稿临时空间。未命中的草稿后缀不写入活动槽，无需反向回滚。
 
 在 `step_hybrid`（[src/inference/inference_engine.cpp](../src/inference/inference_engine.cpp)）的纯解码分支中，无 adapter 且活动行数 `<= --mtp-max-batch-size` 的组自动启用批量投机解码；组成员变动或混入 prefill 时自动丢弃旧草稿上下文。
 

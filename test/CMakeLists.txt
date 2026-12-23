@@ -7,6 +7,7 @@ function(rwkv_add_unit_test target_name source_file)
     ${CMAKE_CURRENT_SOURCE_DIR}/kernels
     ${RWKV_MODELING_DIR}/include
     ${PROJECT_SOURCE_DIR}/src
+    ${PROJECT_SOURCE_DIR}/src/utils
     ${PROJECT_SOURCE_DIR}/quant/format
     ${PROJECT_SOURCE_DIR}/quant/kernels
   )
@@ -22,6 +23,14 @@ endfunction()
 # Inference & runtime unit tests
 rwkv_add_unit_test(rwkv_tokenizer_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/tokenizer_test.cpp)
 rwkv_add_unit_test(rwkv_sampler_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/sampler_test.cpp)
+
+# Explicit opt-in only. Each full-vocabulary trace needs a model and about 6 GiB.
+add_executable(rwkv_sampler_trace EXCLUDE_FROM_ALL inference/sampler_trace.cu)
+target_include_directories(rwkv_sampler_trace PRIVATE
+  ${PROJECT_SOURCE_DIR}/src/utils
+  ${RWKV_MODELING_DIR}/include
+)
+target_link_libraries(rwkv_sampler_trace PRIVATE rwkv::backend)
 rwkv_add_unit_test(rwkv_state_cache_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/state_cache_test.cpp)
 rwkv_add_unit_test(rwkv_uploaded_state_store_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/uploaded_state_store_test.cpp)
 rwkv_add_unit_test(rwkv_prefill_admission_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/prefill_admission_test.cpp)

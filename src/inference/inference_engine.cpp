@@ -25,6 +25,7 @@
 #include "rwkv/inference/prefix_cache_pool.hpp"
 #include "rwkv/inference/utf8.hpp"
 #include "rwkv/inference/sampler.hpp"
+#include "sampling.h"
 
 namespace rwkv7_server {
 namespace {
@@ -691,8 +692,7 @@ struct InferenceEngine::Scheduler {
     if (state.batch_size != logits.rows || logits.rows <= 0)
       throw std::invalid_argument("continuous decode state/logits shape mismatch");
     // Validate before admitting the request so one bad request cannot fail its peers.
-    if (!(options.temperature >= 0.001 && options.temperature <= 1000))
-      throw std::invalid_argument("temperature must be in [0.001, 1000]");
+    rwkv_sampling::validate_temperature(options.temperature);
     auto req = std::make_shared<Request>();
     req->state = &state;
     req->logits = &logits;
@@ -2069,8 +2069,10 @@ std::string InferenceEngine::generate_one(
       static_cast<uint64_t>(std::max(0, decode.generated_tokens)),
       decode.decode_seconds);
   const int prompt_tokens = stats.prompt_tokens;
+  const double prefill_seconds = stats.prefill_seconds;
   stats = decode;
   stats.prompt_tokens = prompt_tokens;
+  stats.prefill_seconds = prefill_seconds;
   if (out_stats) *out_stats = std::move(stats);
   return result;
 }

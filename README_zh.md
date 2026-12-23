@@ -99,7 +99,7 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   }'
 ```
 
-更多文档见 [docs/http-api.zh-CN.md](docs/http-api.zh-CN.md)（含 `POST /v1/score` 与 `logprobs: true`）、[docs/mtp.zh-CN.md](docs/mtp.zh-CN.md)（原生 CUDA MTP 投机解码 `--mtp-path` / `--mtp-k` / `--mtp-max-batch-size`）与 [docs/continuous-batching.zh-CN.md](docs/continuous-batching.zh-CN.md)。
+更多文档见 [docs/http-api.zh-CN.md](docs/http-api.zh-CN.md)（含 `POST /v1/score` 与 `logprobs: true`）、[docs/sampling.zh-CN.md](docs/sampling.zh-CN.md)（Albatross 对齐采样说明）、[docs/mtp.zh-CN.md](docs/mtp.zh-CN.md)（原生 CUDA MTP 投机解码 `--mtp-path` / `--mtp-k` / `--mtp-max-batch-size`）与 [docs/continuous-batching.zh-CN.md](docs/continuous-batching.zh-CN.md)。
 
 ### 4. 命令行流式推理 & 压测
 
@@ -139,7 +139,9 @@ ctest --test-dir build -C Release --output-on-failure
   - **线性与低秩投影**（`linear/projection.cu`）：多组融合 Tensor Core（`mma.m16n8k16`）低秩投影（`att_lowrank` 与融合 `tanh`/`sigmoid`/`vres_gate` 的 `att_lowrank_out`）、`exact`/`exact4` 16B `uint4` 向量化 GEMV 与 cuBLASLt 路径；
   - **归一化与混合**（`normalization/layer_norm.cu`、`mixing/sparse_ffn.cu`、`mixing/time_channel_mix.cu`）：`C=1024/2048/2560/4096` 单遍寄存器缓存 `LayerNorm + TokenShift`，以及面向 2.9B/7.2B 的 `C_TILE=2560` 专用稀疏 Cmix（`no-fc`）核与分层稀疏路由。
 - **原生 CUDA MTP 投机解码**（[cuda/modeling_rwkv7/mtp/](cuda/modeling_rwkv7/mtp/)、[docs/mtp.zh-CN.md](docs/mtp.zh-CN.md)）
-  - 原生滑窗 GQA 注意力（`pack_qkv` + RoPE + `window_softmax` + `gated_output`）、`SavePrefixes` WKV 前缀状态快照与最高 `B=128` 批量投机验证，支持 FP16 / W8A16 / SB6 W4/W6 输出头。
+  - 原生滑窗 GQA 注意力（`pack_qkv` + RoPE + `window_softmax` + `gated_output`）、FP16 WKV Delta 重放（每位置仅 `1.25 MiB`，`B=128, K=3` 仅占 `640 MiB`）与共享草稿/前缀工作区，支持 FP16 / W8A16 / SB6 W4/W6 输出头及最高 `B=128` 批量投机验证。
+- **Albatross 对齐的独立 CUDA 采样器**（[src/utils/sampling.cu](src/utils/sampling.cu)、[docs/sampling.zh-CN.md](docs/sampling.zh-CN.md)）
+  - 分离固定存在惩罚与衰减频次计数（FP16 `TokenHistory`），支持 pinned host staging，无 LibTorch 依赖。
 - **推理服务与 C++ 库能力**
   - OpenAI 兼容 HTTP 接口（`/v1/chat/completions`、支持 `logprobs` 的 `/v1/batch/completions`、`/v1/score`、`/v1/models`、`/state/*`）；
   - Continuous Batching（含 MTP 投机解码调度）、VRAM/RAM Prefix Cache、SQLite Session 状态持久化、动态模型切换、MiSS/NoRA 推理适配器以及 `rwkv_quantize --adapter` 一步合模量化。
