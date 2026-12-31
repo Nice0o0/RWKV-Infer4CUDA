@@ -22,6 +22,7 @@ endfunction()
 
 # Inference & runtime unit tests
 rwkv_add_unit_test(rwkv_tokenizer_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/tokenizer_test.cpp)
+rwkv_add_unit_test(rwkv_json_schema_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/json_schema_test.cpp)
 rwkv_add_unit_test(rwkv_sampler_test ${CMAKE_CURRENT_SOURCE_DIR}/inference/sampler_test.cpp)
 
 # Explicit opt-in only. Each full-vocabulary trace needs a model and about 6 GiB.

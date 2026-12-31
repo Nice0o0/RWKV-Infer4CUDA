@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <future>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <chrono>
 #include <cstddef>
@@ -693,6 +694,8 @@ struct InferenceEngine::Scheduler {
       throw std::invalid_argument("continuous decode state/logits shape mismatch");
     // Validate before admitting the request so one bad request cannot fail its peers.
     rwkv_sampling::validate_temperature(options.temperature);
+    if (options.constraint && logits.rows != 1)
+      throw std::invalid_argument("token constraint requires a single output row");
     auto req = std::make_shared<Request>();
     req->state = &state;
     req->logits = &logits;
@@ -802,8 +805,12 @@ struct InferenceEngine::Scheduler {
 
   bool backpressured(Request& req) {
     // The mutex also protects the event queue from the HTTP consumer.
+    // A multi-row batch request legitimately enqueues up to rows events per
+    // flush step, so scale the limit with row count to avoid self-backpressure.
+    const std::size_t rows = std::max<std::size_t>(1, req.stats.finish_reasons.size());
+    const std::size_t limit = std::max<std::size_t>(128, rows * 8);
     std::lock_guard<std::mutex> lock(req.mutex);
-    return req.events.size() >= 128;
+    return req.events.size() >= limit;
   }
 
   void sync_group_if_inflight(Group& group) {
@@ -876,6 +883,14 @@ struct InferenceEngine::Scheduler {
     std::vector<std::shared_ptr<Row>> kept_rows, leaving, paused, arrivals;
     std::vector<int> freed_slots;
     std::vector<DeviceCopy> exports, appends;
+    std::unordered_map<Request*, bool> bp_cache;
+    auto is_paused = [&](Request& req) {
+      auto it = bp_cache.find(&req);
+      if (it != bp_cache.end()) return it->second;
+      const bool bp = backpressured(req);
+      bp_cache.emplace(&req, bp);
+      return bp;
+    };
     bool changed = false;
     kept_rows.reserve(group.rows.size() + group.incoming.size());
     for (auto& row_ptr : group.rows) {
@@ -894,7 +909,7 @@ struct InferenceEngine::Scheduler {
         freed_slots.push_back(row.slot);
         row.slot = -1;
         leaving.push_back(row_ptr);
-      } else if (allow_pause && backpressured(*row.request)) {
+      } else if (allow_pause && is_paused(*row.request)) {
         queue_export_row(group, row, row.slot, exports);
         row.saved_sampler = std::make_unique<SamplerPenaltyState>(
             make_sampler_penalties(model->vocab_size()));
@@ -999,6 +1014,9 @@ struct InferenceEngine::Scheduler {
     const auto decoded = tokenizer->decode(row.token);
     row.pending += decoded;
     ++row.buffered_tokens;
+    if (o.constraint && o.constraint->advance(decoded)) {
+      req.stats.finish_reasons[row.index] = "stop";
+    }
     if (o.stop) {
       auto matched = req.text_stops->append(row.stop_tail, decoded);
       if (!matched.empty()) {
@@ -1172,6 +1190,10 @@ struct InferenceEngine::Scheduler {
       if (!any_row_adapter && !group.draft_checked) {
         group.draft = model->speculative_decoder(static_cast<int>(group.rows.size()));
         group.draft_checked = true;
+        if (group.draft && group.rows.size() == 1) {
+          const auto& row = *group.rows.front();
+          if (const auto& prompt = row.request->options.history) group.draft->history(*prompt, row.step == 1);
+        }
       }
       if (group.draft && group.rows.size() > 1)
         group.draft->verify_batch(decode, group.active_slots, group.state, group.logits);
@@ -1335,6 +1357,14 @@ struct InferenceEngine::Scheduler {
     std::vector<std::shared_ptr<Row>> leaving, paused, arrivals;
     std::vector<char> keep(group.rows.size(), 0);
     std::vector<DeviceCopy> exports, moves, appends;
+    std::unordered_map<Request*, bool> bp_cache;
+    auto is_paused = [&](Request& req) {
+      auto it = bp_cache.find(&req);
+      if (it != bp_cache.end()) return it->second;
+      const bool bp = backpressured(req);
+      bp_cache.emplace(&req, bp);
+      return bp;
+    };
     bool changed = false;
     for (std::size_t i = 0; i < group.rows.size(); ++i) {
       auto& row = *group.rows[i];
@@ -1343,7 +1373,7 @@ struct InferenceEngine::Scheduler {
       if (row.finished) {
         queue_export(group, int(i), exports);
         leaving.push_back(group.rows[i]);
-      } else if (allow_pause && backpressured(*row.request)) {
+      } else if (allow_pause && is_paused(*row.request)) {
         queue_export(group, int(i), exports);
         row.saved_sampler = std::make_unique<SamplerPenaltyState>(
             make_sampler_penalties(model->vocab_size()));
@@ -1510,27 +1540,7 @@ struct InferenceEngine::Scheduler {
     decode_workspace = group.logits.backend_workspace;
 
     // CPU post-processing runs concurrently while GPU executes decode!
-    for (auto& row_ptr : group.rows) {
-      auto& row = *row_ptr;
-      auto& req = *row.request;
-      const auto& o = req.options;
-      const auto decoded = tokenizer->decode(row.token);
-      row.pending += decoded;
-      ++row.buffered_tokens;
-      if (o.stop) {
-        auto matched = req.text_stops->append(row.stop_tail, decoded);
-        if (!matched.empty()) {
-          req.stats.matched_stops[row.index] = std::move(matched);
-          req.stats.finish_reasons[row.index] = "stop";
-          row.stop_tail.clear();
-        }
-      }
-      if (req.chunk_size > 0 && (row.step == 1 || row.buffered_tokens >= req.chunk_size))
-        flush(row, false);
-      if (row.step >= req.options.max_tokens ||
-          req.stats.finish_reasons[row.index] == "stop")
-        row.finished = true;
-    }
+    postprocess_decoded_rows(group);
     model->sync_decode(group.logits);
     rebuild(group);
   }
@@ -1587,6 +1597,9 @@ struct InferenceEngine::Scheduler {
   void loop() {
     // Device selection is thread-local on CUDA and HIP.
     const auto device_error = cudaSetDevice(device);
+    using Clock = std::chrono::steady_clock;
+    const auto never = Clock::time_point::max();
+    auto decode_deadline = never;
     for (;;) {
       std::deque<std::shared_ptr<Request>> arrivals;
       std::vector<std::shared_ptr<PrefillJob>> queued;
@@ -1626,33 +1639,32 @@ struct InferenceEngine::Scheduler {
             const std::size_t resident_total =
                 resident_prefill_arena_bytes.load(std::memory_order_acquire) +
                 resident_prefill_lt_bytes.load(std::memory_order_acquire);
+            // Hybrid prefill uses the decode workspace, even when there is no
+            // separate prefill arena. Keep it warm only across short idle gaps.
+            if (decode_workspace && decode_deadline == never) {
+              decode_deadline = Clock::now() + prefill_workspace_idle_timeout;
+            }
+            auto deadline = decode_deadline;
             if (prefill_workspace && resident_total >= prefill_workspace_reclaim_threshold_bytes) {
-              const auto now = std::chrono::steady_clock::now();
-              auto deadline = now + prefill_workspace_idle_timeout;
-              bool has_deadline = false;
-              if (last_prefill_time != std::chrono::steady_clock::time_point{}) {
-                deadline = last_prefill_time + prefill_workspace_idle_timeout;
-                has_deadline = true;
+              if (last_prefill_time != Clock::time_point{}) {
+                deadline = std::min(deadline, last_prefill_time + prefill_workspace_idle_timeout);
               }
-              if (last_large_prefill_time != std::chrono::steady_clock::time_point{}) {
-                const auto peak_deadline = last_large_prefill_time + prefill_workspace_idle_timeout * 2;
-                deadline = has_deadline ? std::min(deadline, peak_deadline) : peak_deadline;
-                has_deadline = true;
+              if (last_large_prefill_time != Clock::time_point{}) {
+                deadline = std::min(deadline, last_large_prefill_time + prefill_workspace_idle_timeout * 2);
               }
-              if (has_deadline && deadline > now) {
-                changed.wait_until(lock, deadline, [&] {
-                  return stopping || !incoming.empty() || !prefill.empty() ||
-                         reclaim_requested.load(std::memory_order_acquire);
-                });
-              }
+            }
+            auto wake = [&] {
+              return stopping || !incoming.empty() || !prefill.empty() ||
+                     reclaim_requested.load(std::memory_order_acquire);
+            };
+            if (deadline == never) {
+              changed.wait(lock, wake);
             } else {
-              changed.wait(lock, [&] {
-                return stopping || !incoming.empty() || !prefill.empty() ||
-                       reclaim_requested.load(std::memory_order_acquire);
-              });
+              changed.wait_until(lock, deadline, wake);
             }
           }
         }
+        if (!incoming.empty() || !prefill.empty()) decode_deadline = never;
         arrivals.swap(incoming);
         queued.assign(prefill.begin(), prefill.end());
         shutdown = stopping;
@@ -1800,7 +1812,8 @@ struct InferenceEngine::Scheduler {
             prefill_logits = {};
           }
           const bool pressure = reclaim_requested.exchange(false, std::memory_order_acq_rel);
-          if (pressure && groups.empty() && decode_workspace) {
+          if (groups.empty() && decode_workspace && (pressure || Clock::now() >= decode_deadline)) {
+            decode_deadline = never;
             release_decode_ws = true;
           }
           if (prefill_workspace) {
@@ -1828,7 +1841,7 @@ struct InferenceEngine::Scheduler {
       }
       if (reclaim_reason != nullptr) {
         reclaim_prefill_workspace(reclaim_reason);
-      } else if (released_idle_varlen && reclaim_now) {
+      } else if (released_idle_varlen && (reclaim_now || release_decode_ws)) {
         std::function<void()> cb;
         {
           std::lock_guard<std::mutex> lock(workspace_cb_mutex);
@@ -2060,7 +2073,10 @@ std::string InferenceEngine::generate_one(
   }
 
   std::string result;
-  const auto decode = scheduler().generate(state, logits, options, chunk_size,
+  auto decode_options = options;
+  if (model_->wants_history())
+    decode_options.history = std::make_shared<const std::vector<int64_t>>(encode_prompt(prompt));
+  const auto decode = scheduler().generate(state, logits, decode_options, chunk_size,
       [&](int, const std::string& text) {
         result += text;
         return !emit || (*emit)(stream_index, text);
@@ -2191,7 +2207,10 @@ InferenceEngine::GenerationStats InferenceEngine::batch_generate_stream_with_sta
     decoded.prefill_seconds = stats.prefill_seconds;
     return decoded;
   };
-  auto decoded = scheduler().generate(state, logits, options, chunk_size,
+  auto decode_options = options;
+  if (batch_size == 1 && model_->wants_history())
+    decode_options.history = std::make_shared<const std::vector<int64_t>>(sorted_prompt_ids.front());
+  auto decoded = scheduler().generate(state, logits, decode_options, chunk_size,
       [&](int row, const std::string& text) { return emit(int(sorted_to_original[row]), text); },
       should_stop, [&](const GenerationStats& row_decoded) {
         if (on_row_stop) on_row_stop(remap(row_decoded));

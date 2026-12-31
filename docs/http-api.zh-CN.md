@@ -318,10 +318,10 @@ curl -sS "${AUTH_HEADER[@]}" -X POST "http://127.0.0.1:8000/v1/chat/completions"
 curl -sS "${AUTH_HEADER[@]}" -N -X POST "http://127.0.0.1:8000/v1/chat/completions" \
   -H "Content-Type: application/json" \
   --data '{
-    "model":"api-test",
     "messages":[{"role":"user","content":"Say hello in one short sentence."}],
     "think_type":"fast",
     "stream":true,
+    "stream_options":{"include_usage":true},
     "max_tokens":8,
     "temperature":1.0,
     "top_k":5,
@@ -333,6 +333,11 @@ curl -sS "${AUTH_HEADER[@]}" -N -X POST "http://127.0.0.1:8000/v1/chat/completio
     "chunk_size":1
   }'
 ```
+
+设置 `stream_options.include_usage: true` 时，最后一个 JSON 块的 `choices` 为空，
+`usage` 包含整次请求的 token 统计。传入 `model` 时，请使用 `/v1/models` 返回的已加载
+ID。服务同时提供 OpenAI 兼容接口 `POST /v1/completions` 与 `POST /v1/responses`
+（支持 `response_format` / `text.format` JSON Schema 约束解码）。
 
 ## 请求停止条件：token ID 与字符串
 

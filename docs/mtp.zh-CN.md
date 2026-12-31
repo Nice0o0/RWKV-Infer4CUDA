@@ -14,20 +14,25 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
   --vocab-path ./assets/rwkv_vocab_v20230424.txt \
   --mtp-path /path/to/mtp.safetensors \
   --mtp-max-batch-size 32 \
-  --mtp-k 3 \
+  --mtp-k 6 \
+  --mtp-min-confidence 0.4 \
+  --mtp-copy-match 4 \
   --mtp-stats
 ```
 
 启动参数（`MtpOptions`，[include/rwkv/runtime/mtp_options.hpp](../include/rwkv/runtime/mtp_options.hpp)）：
 - `--mtp-path <path>`：指定 OpenMOSE `.safetensors` 旁路权重启用 MTP（默认关闭；要求 FP16 WKV，不可与 `--wkv32` 同用）。
 - `--mtp-max-batch-size <rows>`：允许启用 MTP 的连续批处理活动行数上限（含，范围 `1`–`128`，默认 `32`）；超出时自动回退至普通解码。
-- `--mtp-k <depth>`：每轮投机草稿深度（范围 `1`–`8`，默认 `3`）。
+- `--mtp-k <depth>`：每轮投机草稿深度（范围 `1`–`8`，默认 `6`；多并发自动收紧到 `min(k, 3)` 且按 `effective_depth()` 分配缓冲）。
+- `--mtp-min-confidence <p>`：单行解码时联合置信度低于 `p` 即提前停止草稿（范围 `[0, 1)`，默认 `0.4`，`0` 为关闭）。
+- `--mtp-copy-match <n>`：单行解码时在上下文匹配连续 `n` 个 token 后直接复制后续最多 8 个 token 作为候选（`0` 或 `2`–`64`，默认 `4`，`0` 为关闭）。
 - `--mtp-stats`：在 `stderr` 输出每段解码的命中统计（`sweeps`、`accepted`、`tokens`、`hits_by_depth`）。
 - `RWKV_DECODE_STATS=1`：可选环境变量，打印 `[decode-request]` 与稳态 `[decode-window]` 吞吐统计。
+- SM>=80 默认草稿优化：W8A16 草稿权重量化（`RWKV_MTP_W8=0` 关闭）、单路草稿 FFN 稀疏 down-projection（`RWKV_MTP_SPARSE=0` 关闭）以及单路草稿 CUDA Graph（`RWKV_MTP_DRAFT_GRAPHS=0` 关闭）。
 
 ## 1. 权重与张量布局
 
-[配置](../cuda/modeling_rwkv7/include/mtp_config.hpp)面向 RWKV-7 7.2B 共同架构（`G1l` / `G1m` / `G1n`：32 层、`C=4096`、WKV 头宽 `64`、词表 `V=65536`）。运行时深度 `K` 为 `1`–`8`（默认 `3`），共享块参数并按深度索引 `dep` 偏置。
+[配置](../cuda/modeling_rwkv7/include/mtp_config.hpp)面向 RWKV-7 7.2B 共同架构（`G1l` / `G1m` / `G1n`：32 层、`C=4096`、WKV 头宽 `64`、词表 `V=65536`）。运行时深度 `K` 为 `1`–`8`（默认 `6`），共享块参数并按深度索引 `dep` 偏置；公共自适应截断、历史复制、统计与 Decoder Lease 逻辑位于 [mtp_adaptive.hpp](../include/rwkv/runtime/mtp_adaptive.hpp)，专用 CUDA MTP 内核位于 [mtp/kernels.cu](../cuda/modeling_rwkv7/mtp/kernels.cu)。
 
 [加载器](../cuda/modeling_rwkv7/mtp/weights.cu)通过 [mtp_sidecar.hpp](../include/rwkv/io/mtp_sidecar.hpp) 直接读取 safetensors，校验张量 dtype、形状、偏移和字节数，并在 GPU 上将 BF16 权重转为 FP16。
 

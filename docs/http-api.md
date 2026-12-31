@@ -261,10 +261,10 @@ Use `stream:true` for SSE chunks. The stream ends with `data: [DONE]`.
 curl -sS "${AUTH_HEADER[@]}" -N -X POST "http://127.0.0.1:8000/v1/chat/completions" \
   -H "Content-Type: application/json" \
   --data '{
-    "model":"api-test",
     "messages":[{"role":"user","content":"Say hello in one short sentence."}],
     "think_type":"fast",
     "stream":true,
+    "stream_options":{"include_usage":true},
     "max_tokens":8,
     "temperature":1.0,
     "top_k":5,
@@ -276,6 +276,12 @@ curl -sS "${AUTH_HEADER[@]}" -N -X POST "http://127.0.0.1:8000/v1/chat/completio
     "chunk_size":1
   }'
 ```
+
+When `stream_options.include_usage` is `true`, the final JSON chunk has empty
+`choices` and the request's `usage`. If you send `model`, use the loaded ID
+from `/v1/models`. Additional OpenAI-compatible endpoints `POST /v1/completions`
+and `POST /v1/responses` (including `response_format` / `text.format` JSON
+Schema constrained decoding) are also served on the same port.
 
 ## Request stop conditions: token IDs and strings
 

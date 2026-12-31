@@ -14,20 +14,25 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
   --vocab-path ./assets/rwkv_vocab_v20230424.txt \
   --mtp-path /path/to/mtp.safetensors \
   --mtp-max-batch-size 32 \
-  --mtp-k 3 \
+  --mtp-k 6 \
+  --mtp-min-confidence 0.4 \
+  --mtp-copy-match 4 \
   --mtp-stats
 ```
 
 Startup options (`MtpOptions`, [include/rwkv/runtime/mtp_options.hpp](../include/rwkv/runtime/mtp_options.hpp)):
 - `--mtp-path <path>`: enable MTP using an OpenMOSE `.safetensors` sidecar (default: off; requires FP16 WKV, incompatible with `--wkv32`).
 - `--mtp-max-batch-size <rows>`: maximum active continuous-batching rows eligible for MTP, inclusive (`1`–`128`, default `32`). Larger active batches fall back automatically to normal decode.
-- `--mtp-k <depth>`: draft tokens per MTP sweep (`1`–`8`, default `3`).
+- `--mtp-k <depth>`: draft tokens per MTP sweep (`1`–`8`, default `6`; batched decoding automatically tightens to `min(k, 3)` and sizes buffers to `effective_depth()`).
+- `--mtp-min-confidence <p>`: single-row early stopping when joint draft confidence drops below `p` (`[0, 1)`, default `0.4`, `0` disables).
+- `--mtp-copy-match <n>`: single-row copy speculation proposing up to 8 tokens after an `n`-token match in the prompt or reply (`0` or `2`–`64`, default `4`, `0` disables).
 - `--mtp-stats`: print per-segment acceptance statistics (`sweeps`, `accepted`, `tokens`, `hits_by_depth`) to `stderr`.
 - `RWKV_DECODE_STATS=1`: optional environment variable to log `[decode-request]` and steady-state `[decode-window]` throughput stats.
+- Default SM>=80 drafter optimizations: W8A16 quantized draft weights (`RWKV_MTP_W8=0` disables), single-row sparse FFN down-projection (`RWKV_MTP_SPARSE=0` disables), and single-row draft CUDA Graphs (`RWKV_MTP_DRAFT_GRAPHS=0` disables).
 
 ## 1. Weights and Tensor Layout
 
-The [configuration](../cuda/modeling_rwkv7/include/mtp_config.hpp) targets the RWKV-7 7.2B architecture (`G1l` / `G1m` / `G1n`: 32 layers, `C=4096`, WKV head size `64`, vocabulary `V=65536`). Runtime depth `K` ranges from `1` to `8` (default `3`); all depths share block weights and index separate rows of `dep`.
+The [configuration](../cuda/modeling_rwkv7/include/mtp_config.hpp) targets the RWKV-7 7.2B architecture (`G1l` / `G1m` / `G1n`: 32 layers, `C=4096`, WKV head size `64`, vocabulary `V=65536`). Runtime depth `K` ranges from `1` to `8` (default `6`); all depths share block weights and index separate rows of `dep`. Shared adaptive stopping, copy-match, statistics, and decoder lease helpers live in [mtp_adaptive.hpp](../include/rwkv/runtime/mtp_adaptive.hpp), with dedicated CUDA MTP kernels in [mtp/kernels.cu](../cuda/modeling_rwkv7/mtp/kernels.cu).
 
 The [loader](../cuda/modeling_rwkv7/mtp/weights.cu) reads `.safetensors` directly via [mtp_sidecar.hpp](../include/rwkv/io/mtp_sidecar.hpp), validating tensor dtype, shape, offsets, and byte count, and converts BF16 weights to FP16 on the GPU.
 

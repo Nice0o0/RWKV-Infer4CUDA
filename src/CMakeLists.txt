@@ -9,6 +9,7 @@ set(RWKV_CORE_HOST_SOURCES
   ${PROJECT_SOURCE_DIR}/quant/format/quantized_archive.cpp
   inference/tokenizer.cpp
   utils/tokenizer.cpp
+  inference/json_schema_constraint.cpp
   inference/sampler.cpp
   inference/inference_engine.cpp
   server/prefill_admission.cpp
@@ -70,6 +71,7 @@ if(RWKV_BUILD_SERVER)
       server/router/http_helpers.cpp
       server/router/legacy_routes.cpp
       server/router/model_routes.cpp
+      server/router/responses.cpp
       server/router/server_routes.cpp
       server/router/session_routes.cpp
       server/router/token_routes.cpp
